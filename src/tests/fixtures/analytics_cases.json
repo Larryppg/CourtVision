@@ -1,0 +1,50 @@
+[
+  {
+    "name": "short contiguous 0.3m segment",
+    "samples": [
+      [
+        0,
+        0,
+        0
+      ],
+      [
+        100,
+        0.3,
+        0
+      ]
+    ],
+    "expected_distance_m": 0.3
+  },
+  {
+    "name": "long gap not measured",
+    "samples": [
+      [
+        0,
+        0,
+        0
+      ],
+      [
+        1000,
+        1,
+        0
+      ]
+    ],
+    "expected_distance_m": 0
+  },
+  {
+    "name": "implausible speed excluded",
+    "samples": [
+      [
+        0,
+        0,
+        0
+      ],
+      [
+        100,
+        2,
+        0
+      ]
+    ],
+    "expected_distance_m": 0
+  }
+]

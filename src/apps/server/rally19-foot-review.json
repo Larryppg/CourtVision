@@ -1,0 +1,51 @@
+{
+  "source": "visual_review",
+  "video_sha256": "5e43846bb1b7af567bf16b2adae2283926810cb9f7ce92821b3f05b6553121c6",
+  "prediction_sha256": "20d44f70f95d646f71da84db3f21a420bdc5a3f4dbc800234b2bedeadf266aa9",
+  "action": "ambiguous",
+  "player_slot": "far-left",
+  "groups": [
+    {
+      "reason": "far players cross; gray player's stride extends mixed box below green shoes",
+      "candidates_by_frame": {
+        "99": "98f75bc7-b99f-40dd-a8fa-b47d9f197622",
+        "100": "c218ba2e-451c-4649-b912-2139f76a3cbe",
+        "102": "53228d7e-18d3-4664-be12-bef9bc8e7d0d",
+        "103": "6bf48b9e-8b40-4b01-83af-3c9a4528f8d7",
+        "105": "56614a3a-415a-47d4-a151-82a22538a1f1",
+        "106": "99e9d43d-341a-4f7f-b8a3-4a4d2821ae58",
+        "107": "279fe9c1-36f6-49be-8865-3bbb3974975a",
+        "108": "8c412d24-af69-4c70-94b0-275e02340f4d",
+        "109": "b76453cc-7bfd-46d7-8269-4f4e9221f677",
+        "110": "79c8d0db-04da-4636-a921-750b0f3c6755",
+        "111": "df4b57b7-3a20-4299-8f51-1ec039d3f591",
+        "112": "d225bf39-5441-498b-bb58-5cb3ee705cb5",
+        "113": "f7d914b0-4d42-4dc9-82d8-e3b36c37b9bf",
+        "114": "7ab64811-d988-47ba-b523-8f2e9656d138",
+        "115": "67ffdd3f-1c98-4b34-87ca-d566654f6446"
+      }
+    },
+    {
+      "reason": "near player's head extends green box below both green shoes",
+      "candidates_by_frame": {
+        "119": "dd185cb3-48fe-4a58-9205-1b3f26e69f4e"
+      }
+    },
+    {
+      "reason": "foreground gray player's trailing shoe extends box below green shoes",
+      "candidates_by_frame": {
+        "138": "3d5632db-ab6f-4309-b29e-eb008122941e",
+        "139": "20fcf569-0653-467e-9fc0-4d67950044f7",
+        "140": "4d84f510-e858-4238-aafd-1ad1835161b8",
+        "141": "a2998d9f-180e-4189-b27b-26035e1802de",
+        "142": "eb670e17-6546-4e9f-a98a-b584e0ec4bfd"
+      }
+    },
+    {
+      "reason": "merged box ends at the green player's shorts; both shoes cannot be located",
+      "candidates_by_frame": {
+        "153": "f07c1300-fb4e-445c-b09a-bc3bbc21b212"
+      }
+    }
+  ]
+}

@@ -1,0 +1,97 @@
+{
+  "source": "visual_review",
+  "annotator": "CourtVision OCC-2 agent, single independent image review",
+  "reviewer": null,
+  "reference_view": "Rear-camera source RGB, sequential decode, no prediction overlays. Shirt identity visible for both far players on every recorded frame. Coordinates in original 3840x2160 px: horizontal shoe-pair midpoint and lower visible sole, rounded to 5 px. Shoe midpoint is an image proxy; grounded and metric position unverified. partial=only one reliable shoe or incomplete second; hidden=neither shoe visible behind foreground player; uncertain=occlusion prevents a confident call. Null coordinates for all except both. These selected windows are development diagnostics. Head centers are approximate identity landmarks on scored windows except 338-346. Two heads in one detector box flag possible merging.",
+  "clips": {
+    "19": {
+      "sha256": "5e43846bb1b7af567bf16b2adae2283926810cb9f7ce92821b3f05b6553121c6",
+      "slot_by_shirt": {
+        "green": "far-left",
+        "gray": "far-right"
+      },
+      "frames": [
+        {"frame_index":99,"pts":1982,"t_ms":3303,"dt_ms":34,"green":{"shoes":"both","foot_px":[1810,700],"head_px":[1785,455]},"gray":{"shoes":"both","foot_px":[1915,770],"head_px":[1905,495]}},
+        {"frame_index":100,"pts":2002,"t_ms":3337,"dt_ms":33,"green":{"shoes":"both","foot_px":[1805,700],"head_px":[1785,455]},"gray":{"shoes":"both","foot_px":[1915,780],"head_px":[1885,490]}},
+        {"frame_index":101,"pts":2022,"t_ms":3370,"dt_ms":33,"green":{"shoes":"both","foot_px":[1805,700],"head_px":[1780,450]},"gray":{"shoes":"partial","head_px":[1865,490]}},
+        {"frame_index":102,"pts":2042,"t_ms":3403,"dt_ms":34,"green":{"shoes":"both","foot_px":[1805,700],"head_px":[1775,450]},"gray":{"shoes":"partial","head_px":[1845,490]}},
+        {"frame_index":103,"pts":2062,"t_ms":3437,"dt_ms":33,"green":{"shoes":"partial","head_px":[1770,450]},"gray":{"shoes":"partial","head_px":[1825,490]}},
+        {"frame_index":104,"pts":2082,"t_ms":3470,"dt_ms":33,"green":{"shoes":"partial","head_px":[1765,445]},"gray":{"shoes":"both","foot_px":[1850,780],"head_px":[1810,490]}},
+        {"frame_index":105,"pts":2102,"t_ms":3503,"dt_ms":34,"green":{"shoes":"both","foot_px":[1795,705],"head_px":[1765,445]},"gray":{"shoes":"both","foot_px":[1830,785],"head_px":[1785,490]}},
+        {"frame_index":106,"pts":2122,"t_ms":3537,"dt_ms":33,"green":{"shoes":"both","foot_px":[1790,705],"head_px":[1760,445]},"gray":{"shoes":"both","foot_px":[1820,790],"head_px":[1770,495]}},
+        {"frame_index":137,"pts":2743,"t_ms":4572,"dt_ms":33,"green":{"shoes":"both","foot_px":[1845,690],"head_px":[1840,410]},"gray":{"shoes":"both","foot_px":[1700,795],"head_px":[1680,490]}},
+        {"frame_index":138,"pts":2763,"t_ms":4605,"dt_ms":33,"green":{"shoes":"both","foot_px":[1850,695],"head_px":[1840,420]},"gray":{"shoes":"both","foot_px":[1715,800],"head_px":[1690,490]}},
+        {"frame_index":139,"pts":2783,"t_ms":4638,"dt_ms":34,"green":{"shoes":"both","foot_px":[1850,695],"head_px":[1835,425]},"gray":{"shoes":"both","foot_px":[1730,800],"head_px":[1695,490]}},
+        {"frame_index":140,"pts":2803,"t_ms":4672,"dt_ms":33,"green":{"shoes":"both","foot_px":[1860,695],"head_px":[1835,430]},"gray":{"shoes":"both","foot_px":[1740,800],"head_px":[1705,495]}},
+        {"frame_index":141,"pts":2823,"t_ms":4705,"dt_ms":33,"green":{"shoes":"both","foot_px":[1865,695],"head_px":[1835,445]},"gray":{"shoes":"both","foot_px":[1745,800],"head_px":[1715,500]}},
+        {"frame_index":142,"pts":2843,"t_ms":4738,"dt_ms":34,"green":{"shoes":"both","foot_px":[1865,695],"head_px":[1830,445]},"gray":{"shoes":"both","foot_px":[1750,800],"head_px":[1725,500]}},
+        {"frame_index":143,"pts":2863,"t_ms":4772,"dt_ms":33,"green":{"shoes":"both","foot_px":[1870,695],"head_px":[1825,450]},"gray":{"shoes":"both","foot_px":[1755,800],"head_px":[1735,510]}},
+        {"frame_index":144,"pts":2883,"t_ms":4805,"dt_ms":33,"green":{"shoes":"both","foot_px":[1875,695],"head_px":[1820,450]},"gray":{"shoes":"both","foot_px":[1755,805],"head_px":[1750,510]}},
+        {"frame_index":145,"pts":2903,"t_ms":4838,"dt_ms":34,"green":{"shoes":"both","foot_px":[1865,695],"head_px":[1810,450]},"gray":{"shoes":"both","foot_px":[1765,805],"head_px":[1760,510]}},
+        {"frame_index":148,"pts":2963,"t_ms":4938,"dt_ms":34,"green":{"shoes":"partial","head_px":[1785,430]},"gray":{"shoes":"both","foot_px":[1790,805],"head_px":[1785,500]}},
+        {"frame_index":149,"pts":2983,"t_ms":4972,"dt_ms":33,"green":{"shoes":"partial","head_px":[1780,420]},"gray":{"shoes":"both","foot_px":[1805,805],"head_px":[1790,495]}},
+        {"frame_index":150,"pts":3003,"t_ms":5005,"dt_ms":33,"green":{"shoes":"partial","head_px":[1780,415]},"gray":{"shoes":"both","foot_px":[1815,810],"head_px":[1805,490]}},
+        {"frame_index":151,"pts":3023,"t_ms":5038,"dt_ms":34,"green":{"shoes":"partial","head_px":[1765,410]},"gray":{"shoes":"both","foot_px":[1825,805],"head_px":[1810,490]}},
+        {"frame_index":152,"pts":3043,"t_ms":5072,"dt_ms":33,"green":{"shoes":"hidden","head_px":[1760,410]},"gray":{"shoes":"both","foot_px":[1830,805],"head_px":[1815,485]}},
+        {"frame_index":153,"pts":3063,"t_ms":5105,"dt_ms":33,"green":{"shoes":"uncertain","head_px":[1750,410]},"gray":{"shoes":"both","foot_px":[1835,810],"head_px":[1825,485]}},
+        {"frame_index":154,"pts":3083,"t_ms":5138,"dt_ms":34,"green":{"shoes":"partial","head_px":[1740,410]},"gray":{"shoes":"both","foot_px":[1860,805],"head_px":[1830,485]}},
+        {"frame_index":155,"pts":3103,"t_ms":5172,"dt_ms":33,"green":{"shoes":"partial","head_px":[1735,410]},"gray":{"shoes":"both","foot_px":[1860,805],"head_px":[1835,485]}},
+        {"frame_index":156,"pts":3123,"t_ms":5205,"dt_ms":33,"green":{"shoes":"both","foot_px":[1770,645],"head_px":[1730,410]},"gray":{"shoes":"both","foot_px":[1865,810],"head_px":[1840,485]}},
+        {"frame_index":157,"pts":3143,"t_ms":5238,"dt_ms":34,"green":{"shoes":"both","foot_px":[1750,645],"head_px":[1710,400]},"gray":{"shoes":"both","foot_px":[1865,805],"head_px":[1845,475]}},
+        {"frame_index":158,"pts":3163,"t_ms":5272,"dt_ms":33,"green":{"shoes":"both","foot_px":[1735,640],"head_px":[1705,400]},"gray":{"shoes":"both","foot_px":[1870,800],"head_px":[1850,480]}},
+        {"frame_index":159,"pts":3183,"t_ms":5305,"dt_ms":33,"green":{"shoes":"both","foot_px":[1720,640],"head_px":[1695,405]},"gray":{"shoes":"both","foot_px":[1875,800],"head_px":[1860,480]}},
+        {"frame_index":160,"pts":3203,"t_ms":5338,"dt_ms":34,"green":{"shoes":"both","foot_px":[1700,635],"head_px":[1685,410]},"gray":{"shoes":"both","foot_px":[1875,795],"head_px":[1865,475]}},
+        {"frame_index":161,"pts":3223,"t_ms":5372,"dt_ms":35,"green":{"shoes":"both","foot_px":[1690,635],"head_px":[1675,415]},"gray":{"shoes":"both","foot_px":[1890,795],"head_px":[1870,470]}},
+        {"frame_index":162,"pts":3244,"t_ms":5407,"dt_ms":33,"green":{"shoes":"both","foot_px":[1685,635],"head_px":[1660,425]},"gray":{"shoes":"both","foot_px":[1900,790],"head_px":[1880,470]}},
+        {"frame_index":163,"pts":3264,"t_ms":5440,"dt_ms":33,"green":{"shoes":"both","foot_px":[1680,635],"head_px":[1650,425]},"gray":{"shoes":"both","foot_px":[1910,785],"head_px":[1885,465]}},
+        {"frame_index":164,"pts":3284,"t_ms":5473,"dt_ms":34,"green":{"shoes":"both","foot_px":[1675,635],"head_px":[1640,430]},"gray":{"shoes":"both","foot_px":[1920,780],"head_px":[1895,465]}},
+        {"frame_index":165,"pts":3304,"t_ms":5507,"dt_ms":33,"green":{"shoes":"both","foot_px":[1675,635],"head_px":[1635,425]},"gray":{"shoes":"both","foot_px":[1920,780],"head_px":[1905,465]}},
+        {"frame_index":338,"pts":6767,"t_ms":11278,"dt_ms":34,"green":{"shoes":"both","foot_px":[1975,645]},"gray":{"shoes":"both","foot_px":[1970,755]}},
+        {"frame_index":339,"pts":6787,"t_ms":11312,"dt_ms":33,"green":{"shoes":"partial"},"gray":{"shoes":"both","foot_px":[1960,750]}},
+        {"frame_index":340,"pts":6807,"t_ms":11345,"dt_ms":33,"green":{"shoes":"uncertain"},"gray":{"shoes":"both","foot_px":[1955,755]}},
+        {"frame_index":341,"pts":6827,"t_ms":11378,"dt_ms":34,"green":{"shoes":"uncertain"},"gray":{"shoes":"both","foot_px":[1950,755]}},
+        {"frame_index":342,"pts":6847,"t_ms":11412,"dt_ms":33,"green":{"shoes":"uncertain"},"gray":{"shoes":"both","foot_px":[1955,755]}},
+        {"frame_index":343,"pts":6867,"t_ms":11445,"dt_ms":33,"green":{"shoes":"partial"},"gray":{"shoes":"both","foot_px":[1945,755]}},
+        {"frame_index":344,"pts":6887,"t_ms":11478,"dt_ms":34,"green":{"shoes":"both","foot_px":[1930,645]},"gray":{"shoes":"both","foot_px":[1940,755]}},
+        {"frame_index":345,"pts":6907,"t_ms":11512,"dt_ms":33,"green":{"shoes":"both","foot_px":[1925,645]},"gray":{"shoes":"both","foot_px":[1930,755]}},
+        {"frame_index":346,"pts":6927,"t_ms":11545,"dt_ms":33,"green":{"shoes":"both","foot_px":[1910,650]},"gray":{"shoes":"both","foot_px":[1905,755]}}
+      ],
+      "dimensions_px": [
+        3840,
+        2160
+      ],
+      "time_base": [
+        1,
+        600
+      ]
+    },
+    "10": {
+      "sha256": "cf32c8add78186078481653b0e50451589f7522fc2b658e058ed8abb942f42b1",
+      "slot_by_shirt": {
+        "green": "far-right",
+        "gray": "far-left"
+      },
+      "frames": [
+        {"frame_index":121,"pts":2423,"t_ms":4038,"dt_ms":34,"green":{"shoes":"partial","head_px":[2170,445]},"gray":{"shoes":"both","foot_px":[2135,790],"head_px":[2135,510]}},
+        {"frame_index":122,"pts":2443,"t_ms":4072,"dt_ms":33,"green":{"shoes":"partial","head_px":[2170,440]},"gray":{"shoes":"both","foot_px":[2145,790],"head_px":[2145,515]}},
+        {"frame_index":123,"pts":2463,"t_ms":4105,"dt_ms":33,"green":{"shoes":"partial","head_px":[2175,440]},"gray":{"shoes":"both","foot_px":[2160,795],"head_px":[2160,515]}},
+        {"frame_index":124,"pts":2483,"t_ms":4138,"dt_ms":34,"green":{"shoes":"partial","head_px":[2180,440]},"gray":{"shoes":"both","foot_px":[2160,800],"head_px":[2170,515]}},
+        {"frame_index":125,"pts":2503,"t_ms":4172,"dt_ms":33,"green":{"shoes":"both","foot_px":[2160,700],"head_px":[2185,435]},"gray":{"shoes":"both","foot_px":[2160,805],"head_px":[2175,510]}},
+        {"frame_index":126,"pts":2523,"t_ms":4205,"dt_ms":33,"green":{"shoes":"both","foot_px":[2160,700],"head_px":[2185,435]},"gray":{"shoes":"both","foot_px":[2160,800],"head_px":[2185,505]}},
+        {"frame_index":127,"pts":2543,"t_ms":4238,"dt_ms":34,"green":{"shoes":"both","foot_px":[2165,705],"head_px":[2190,430]},"gray":{"shoes":"both","foot_px":[2165,800],"head_px":[2185,495]}},
+        {"frame_index":128,"pts":2563,"t_ms":4272,"dt_ms":33,"green":{"shoes":"both","foot_px":[2165,705],"head_px":[2190,430]},"gray":{"shoes":"both","foot_px":[2155,800],"head_px":[2195,485]}},
+        {"frame_index":129,"pts":2583,"t_ms":4305,"dt_ms":33,"green":{"shoes":"partial","head_px":[2190,430]},"gray":{"shoes":"both","foot_px":[2145,800],"head_px":[2200,470]}},
+        {"frame_index":130,"pts":2603,"t_ms":4338,"dt_ms":34,"green":{"shoes":"partial","head_px":[2195,430]},"gray":{"shoes":"both","foot_px":[2165,795],"head_px":[2205,465]}},
+        {"frame_index":131,"pts":2623,"t_ms":4372,"dt_ms":33,"green":{"shoes":"partial","head_px":[2195,430]},"gray":{"shoes":"both","foot_px":[2165,775],"head_px":[2215,460]}}
+      ],
+      "dimensions_px": [
+        3840,
+        2160
+      ],
+      "time_base": [
+        1,
+        600
+      ]
+    }
+  }
+}

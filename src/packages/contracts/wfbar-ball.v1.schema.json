@@ -1,0 +1,204 @@
+{
+  "$defs": {
+    "BallModel": {
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "const": "WFBARNet",
+          "title": "Name",
+          "type": "string"
+        },
+        "revision": {
+          "maxLength": 100,
+          "minLength": 1,
+          "title": "Revision",
+          "type": "string"
+        },
+        "weight_name": {
+          "maxLength": 128,
+          "minLength": 1,
+          "title": "Weight Name",
+          "type": "string"
+        },
+        "weight_sha256": {
+          "pattern": "^[a-f0-9]{64}$",
+          "title": "Weight Sha256",
+          "type": "string"
+        },
+        "pipeline": {
+          "maxLength": 512,
+          "minLength": 1,
+          "title": "Pipeline",
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "revision",
+        "weight_name",
+        "weight_sha256",
+        "pipeline"
+      ],
+      "title": "BallModel",
+      "type": "object"
+    },
+    "Candidate": {
+      "additionalProperties": false,
+      "properties": {
+        "ball_xy": {
+          "maxItems": 2,
+          "minItems": 2,
+          "prefixItems": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "number"
+            }
+          ],
+          "title": "Ball Xy",
+          "type": "array"
+        },
+        "visible": {
+          "maximum": 1,
+          "minimum": 0,
+          "title": "Visible",
+          "type": "integer"
+        },
+        "score": {
+          "maximum": 1,
+          "minimum": 0,
+          "title": "Score",
+          "type": "number"
+        },
+        "heatmap_shape": {
+          "anyOf": [
+            {
+              "items": {
+                "exclusiveMinimum": 0,
+                "type": "integer"
+              },
+              "maxItems": 4,
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Heatmap Shape"
+        }
+      },
+      "required": [
+        "ball_xy",
+        "visible",
+        "score"
+      ],
+      "title": "Candidate",
+      "type": "object"
+    },
+    "Manifest": {
+      "additionalProperties": false,
+      "properties": {
+        "sha256": {
+          "pattern": "^[a-f0-9]{64}$",
+          "title": "Sha256",
+          "type": "string"
+        },
+        "width_px": {
+          "exclusiveMinimum": 0,
+          "title": "Width Px",
+          "type": "integer"
+        },
+        "height_px": {
+          "exclusiveMinimum": 0,
+          "title": "Height Px",
+          "type": "integer"
+        },
+        "rotation": {
+          "title": "Rotation",
+          "type": "integer"
+        },
+        "time_base_num": {
+          "exclusiveMinimum": 0,
+          "title": "Time Base Num",
+          "type": "integer"
+        },
+        "time_base_den": {
+          "exclusiveMinimum": 0,
+          "title": "Time Base Den",
+          "type": "integer"
+        },
+        "pts": {
+          "items": {
+            "type": "integer"
+          },
+          "maxItems": 600000,
+          "minItems": 1,
+          "title": "Pts",
+          "type": "array"
+        }
+      },
+      "required": [
+        "sha256",
+        "width_px",
+        "height_px",
+        "rotation",
+        "time_base_num",
+        "time_base_den",
+        "pts"
+      ],
+      "title": "Manifest",
+      "type": "object"
+    },
+    "Result": {
+      "additionalProperties": false,
+      "properties": {
+        "frame_id": {
+          "minimum": 0,
+          "title": "Frame Id",
+          "type": "integer"
+        },
+        "track": {
+          "$ref": "#/$defs/Candidate"
+        }
+      },
+      "required": [
+        "frame_id",
+        "track"
+      ],
+      "title": "Result",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "format": {
+      "const": "courtvision.wfbar-ball.v1",
+      "title": "Format",
+      "type": "string"
+    },
+    "source": {
+      "$ref": "#/$defs/Manifest"
+    },
+    "model": {
+      "$ref": "#/$defs/BallModel"
+    },
+    "results": {
+      "items": {
+        "$ref": "#/$defs/Result"
+      },
+      "maxItems": 600000,
+      "title": "Results",
+      "type": "array"
+    }
+  },
+  "required": [
+    "format",
+    "source",
+    "model",
+    "results"
+  ],
+  "title": "Bundle",
+  "type": "object"
+}

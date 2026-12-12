@@ -1,0 +1,676 @@
+[
+  {
+    "id": "A01",
+    "owner": "A",
+    "stage": "M0",
+    "dependencies": [],
+    "title": "初始化可运行仓库",
+    "scope": "package.json; package-lock.json; src/apps/**; src/tests/**; src/scripts/**; src/README.md",
+    "requirements": "创建Vite+FastAPI项目、锁定依赖、dev/test scripts、CI可选，health endpoint；核查ffmpeg与实际OS",
+    "acceptance": "本地真实启动两服务、health 200、最小测试通过；记录安装命令",
+    "fallback": "依赖不兼容换同类维护版本；不伪造启动",
+    "docs": "ARCHITECTURE.md; DEPLOYMENT.md",
+    "test": "unit",
+    "priority": "P0"
+  },
+  {
+    "id": "A02",
+    "owner": "A",
+    "stage": "M0",
+    "dependencies": [
+      "A01"
+    ],
+    "title": "冻结共享契约",
+    "scope": "src/packages/contracts/**; src/tests/fixtures/**; src/tests/contracts/**",
+    "requirements": "schema生成Python/TS类型或运行校验，定义MediaProvider、VisionProvider、Studio接口，发布fixture与版本",
+    "acceptance": "正反例通过，接口可供B/C独立使用；记录基准commit",
+    "fallback": "不破坏schema；不明确字段先A审查",
+    "docs": "CONTRACTS.md",
+    "test": "unit",
+    "priority": "P0"
+  },
+  {
+    "id": "A03",
+    "owner": "A",
+    "stage": "M0",
+    "dependencies": [
+      "A02"
+    ],
+    "title": "建赛、角色与素材元数据",
+    "scope": "src/apps/server/**; src/apps/web/**; src/packages/session_core/**; src/tests/core/**",
+    "requirements": "SQLite迁移、Match/SportConfig/Player、Host身份、权限、许可声明、输入校验",
+    "acceptance": "创建4名球员，重启恢复，未授权拒绝",
+    "fallback": "手动录入，无外部API",
+    "docs": "CONTRACTS.md; DEPLOYMENT.md",
+    "test": "unit",
+    "priority": "P0"
+  },
+  {
+    "id": "A04",
+    "owner": "A",
+    "stage": "M0",
+    "dependencies": [
+      "A03"
+    ],
+    "title": "真实视频导入与PTS",
+    "scope": "src/apps/server/**; src/apps/web/**; src/packages/session_core/**; src/tests/core/**",
+    "requirements": "上传限制、安全路径、ffprobe、真实PTS及代理映射、授权Range播放",
+    "acceptance": "授权真实MP4播放；VFR/坏文件/越权测试；seek证据",
+    "fallback": "可播原片，不能解析的素材明确失败",
+    "docs": "BUSINESS_LOGIC.md §1",
+    "test": "integration",
+    "priority": "P0"
+  },
+  {
+    "id": "A05",
+    "owner": "A",
+    "stage": "M0",
+    "dependencies": [
+      "A04"
+    ],
+    "title": "基础复盘与回合编辑",
+    "scope": "src/apps/server/**; src/apps/web/**; src/packages/session_core/**; src/tests/core/**",
+    "requirements": "本机播放、真实PTS逐帧、回合增删、保存与重开",
+    "acceptance": "真实视频回合定位并恢复，M0可运行",
+    "fallback": "无自动切分，保留手动",
+    "docs": "BUSINESS_LOGIC.md §2",
+    "test": "e2e",
+    "priority": "P0"
+  },
+  {
+    "id": "A06",
+    "owner": "A",
+    "stage": "M1",
+    "dependencies": [
+      "A05"
+    ],
+    "title": "时间点批注",
+    "scope": "src/apps/server/**; src/apps/web/**; src/packages/session_core/**; src/tests/core/**",
+    "requirements": "原片归一化坐标、文字、版本、作者，点击跳对应帧",
+    "acceptance": "批注保存、重开、越界拒绝",
+    "fallback": "文字时间批注，无空间依赖",
+    "docs": "BUSINESS_LOGIC.md §2",
+    "test": "unit",
+    "priority": "P0"
+  },
+  {
+    "id": "A07",
+    "owner": "A",
+    "stage": "M1",
+    "dependencies": [
+      "A02",
+      "A05"
+    ],
+    "title": "独立战术分支编辑",
+    "scope": "src/packages/analytics/**; src/tests/analytics/**; src/apps/web/**; src/apps/server/**",
+    "requirements": "场地模板、拖拽假设位置、参数、持久化，禁止改实际数据",
+    "acceptance": "分支创建/编辑/恢复，真实视频不被改变",
+    "fallback": "纯战术模式，显式假设",
+    "docs": "BUSINESS_LOGIC.md §8",
+    "test": "unit",
+    "priority": "P0"
+  },
+  {
+    "id": "A08",
+    "owner": "A",
+    "stage": "M1",
+    "dependencies": [
+      "A07"
+    ],
+    "title": "可达域与比较算法",
+    "scope": "src/packages/analytics/**; src/tests/analytics/**; src/apps/web/**; src/apps/server/**",
+    "requirements": "面积加权网格、并集交集空缺、零速度、半场、报告假设",
+    "acceptance": "T09手算及边界，拖拽指标更新",
+    "fallback": "无真实点只纯战术",
+    "docs": "BUSINESS_LOGIC.md §8",
+    "test": "unit",
+    "priority": "P0"
+  },
+  {
+    "id": "A09",
+    "owner": "A",
+    "stage": "M2",
+    "dependencies": [
+      "A06",
+      "A08"
+    ],
+    "title": "权威命令与事件",
+    "scope": "src/apps/server/**; src/apps/web/**; src/packages/session_core/**; src/tests/core/**",
+    "requirements": "role/base_rev/op_id/seq事务、ACK、409、幂等、广播",
+    "acceptance": "重复、过期、越权、两编辑者冲突正确",
+    "fallback": "本机保存，不宣称多人",
+    "docs": "BUSINESS_LOGIC.md §9; CONTRACTS.md",
+    "test": "integration",
+    "priority": "P0"
+  },
+  {
+    "id": "A10",
+    "owner": "A",
+    "stage": "M2",
+    "dependencies": [
+      "A09"
+    ],
+    "title": "多人房间和WebSocket",
+    "scope": "src/apps/server/**; src/apps/web/**; src/packages/session_core/**; src/tests/core/**",
+    "requirements": "短期token、授权素材、快照/增量、连接状态",
+    "acceptance": "两浏览器真实加入；越权及撤权测试",
+    "fallback": "本地模式；M2未过",
+    "docs": "BUSINESS_LOGIC.md §9",
+    "test": "integration",
+    "priority": "P0"
+  },
+  {
+    "id": "A11",
+    "owner": "A",
+    "stage": "M2",
+    "dependencies": [
+      "A10"
+    ],
+    "title": "跟随/自由播放与重连",
+    "scope": "src/apps/server/**; src/apps/web/**; src/packages/session_core/**; src/tests/core/**",
+    "requirements": "主控时钟、速率、seek、重启暂停、离线草稿",
+    "acceptance": "T07双端同步、断网10s恢复、不覆盖",
+    "fallback": "自由本地回放",
+    "docs": "BUSINESS_LOGIC.md §2/9",
+    "test": "e2e",
+    "priority": "P0"
+  },
+  {
+    "id": "A12",
+    "owner": "A",
+    "stage": "M2",
+    "dependencies": [
+      "A11"
+    ],
+    "title": "视频协作独立交付门",
+    "scope": "src/apps/server/**; src/apps/web/**; src/packages/session_core/**; src/tests/core/**",
+    "requirements": "执行真实素材双端批注/战术分支/保存，产出M2报告",
+    "acceptance": "两个真实设备、冲突与断线证据；关闭视觉",
+    "fallback": "未通过发布本地部分版",
+    "docs": "MVP.md; TESTING.md",
+    "test": "e2e",
+    "priority": "P0"
+  },
+  {
+    "id": "A13",
+    "owner": "A",
+    "stage": "M3",
+    "dependencies": [
+      "A12"
+    ],
+    "title": "人工标定与误差检查",
+    "scope": "src/packages/geometry/**; src/tests/geometry/**; src/apps/server/**; src/apps/web/**",
+    "requirements": "6+拟合、6+独立点、H/RANSAC、P95、失效版本",
+    "acceptance": "T01实测独立点 P95≤0.4m；拒绝退化",
+    "fallback": "保留M2视频，禁止米制",
+    "docs": "BUSINESS_LOGIC.md §3",
+    "test": "integration",
+    "priority": "P0"
+  },
+  {
+    "id": "A14",
+    "owner": "A",
+    "stage": "M3",
+    "dependencies": [
+      "A13"
+    ],
+    "title": "人工关键帧与球员ID",
+    "scope": "src/packages/geometry/**; src/tests/geometry/**; src/apps/server/**; src/apps/web/**",
+    "requirements": "真实帧脚点点击/遮挡/身份，像素变换、候选",
+    "acceptance": "真实回合5时刻×4人，缺失显式；可修改候选",
+    "fallback": "遮挡标缺失，不补假点",
+    "docs": "BUSINESS_LOGIC.md §4",
+    "test": "unit",
+    "priority": "P0"
+  },
+  {
+    "id": "A15",
+    "owner": "A",
+    "stage": "M3",
+    "dependencies": [
+      "A14"
+    ],
+    "title": "轨迹版本和插值",
+    "scope": "src/packages/geometry/**; src/tests/geometry/**; src/apps/server/**; src/apps/web/**",
+    "requirements": "Host发布不可变revision，短间隔插值，long gap不补",
+    "acceptance": "ID纠正产生新版本，原观测不变；不跨镜头",
+    "fallback": "保留关键帧，关闭连续轨迹",
+    "docs": "BUSINESS_LOGIC.md §4",
+    "test": "unit",
+    "priority": "P0"
+  },
+  {
+    "id": "A16",
+    "owner": "A",
+    "stage": "M3",
+    "dependencies": [
+      "A15"
+    ],
+    "title": "视频与米制球场联动",
+    "scope": "src/packages/geometry/**; src/tests/geometry/**; src/apps/server/**; src/apps/web/**",
+    "requirements": "俯视Canvas/SVG、显示观测/估计/缺失，按时间跳帧",
+    "acceptance": "真实四人点与原视频对应，来源可见，M3门",
+    "fallback": "关闭3D，仅2D；标定无效退M2",
+    "docs": "BUSINESS_LOGIC.md §3/4; UX_SPEC.md",
+    "test": "e2e",
+    "priority": "P0"
+  },
+  {
+    "id": "A17",
+    "owner": "A",
+    "stage": "M4",
+    "dependencies": [
+      "A16"
+    ],
+    "title": "运动统计与质量",
+    "scope": "src/packages/analytics/**; src/tests/analytics/**; src/apps/web/**; src/apps/server/**",
+    "requirements": "覆盖、有效距离、热图/点密度、搭档间距、缺失和局部指标",
+    "acceptance": "合成手算一致；真实回合指标可追溯，低覆盖不冒充全程",
+    "fallback": "只显示有效点和覆盖",
+    "docs": "BUSINESS_LOGIC.md §7",
+    "test": "unit",
+    "priority": "P0"
+  },
+  {
+    "id": "A18",
+    "owner": "A",
+    "stage": "M4",
+    "dependencies": [
+      "A17",
+      "A08"
+    ],
+    "title": "真实回合与假设比较",
+    "scope": "src/packages/analytics/**; src/tests/analytics/**; src/apps/web/**; src/apps/server/**",
+    "requirements": "branch绑定revision/time，实际/假设隔离、共享比较",
+    "acceptance": "两端改假设指标更新，真实revision不变",
+    "fallback": "纯战术明确标记，实际缺失不补",
+    "docs": "BUSINESS_LOGIC.md §8",
+    "test": "e2e",
+    "priority": "P0"
+  },
+  {
+    "id": "A19",
+    "owner": "A",
+    "stage": "M4",
+    "dependencies": [
+      "A18"
+    ],
+    "title": "复盘报告与导出",
+    "scope": "src/apps/server/**; src/apps/web/**; src/packages/session_core/**; src/tests/core/**",
+    "requirements": "JSON/CSV/HTML导出、回合、数据来源、版本、假设、许可过滤",
+    "acceptance": "授权真实回合导出重开，报告数字与源一致",
+    "fallback": "只导出结构化记录",
+    "docs": "BUSINESS_LOGIC.md §10",
+    "test": "integration",
+    "priority": "P0"
+  },
+  {
+    "id": "A20",
+    "owner": "A",
+    "stage": "M4",
+    "dependencies": [
+      "A19"
+    ],
+    "title": "故障注入与恢复",
+    "scope": "src/apps/server/**; src/apps/web/**; src/packages/session_core/**; src/tests/core/**",
+    "requirements": "CV禁用/标定失效/视频错误/断线/过期/权限，安全与隐私",
+    "acceptance": "T10通过；禁用全部增强后完整主线",
+    "fallback": "明确最高已验收阶段",
+    "docs": "FAILURE_POLICY.md; TESTING.md",
+    "test": "e2e",
+    "priority": "P0"
+  },
+  {
+    "id": "A21",
+    "owner": "A",
+    "stage": "M4",
+    "dependencies": [
+      "A20"
+    ],
+    "title": "独立MVP真实验收",
+    "scope": "src/apps/server/**; src/apps/web/**; src/packages/session_core/**; src/tests/core/**; docs/; README.md; src/README.md",
+    "requirements": "执行G4，真实授权双打、真实标定/人工点、两设备、比较报告",
+    "acceptance": "T01/T07/T08/T09/T10证据；真实通过才DONE",
+    "fallback": "BLOCKED或诚实部分提交；不降低门",
+    "docs": "MVP.md; TESTING.md",
+    "test": "e2e",
+    "priority": "P0"
+  },
+  {
+    "id": "A22",
+    "owner": "A",
+    "stage": "M5",
+    "dependencies": [
+      "A21"
+    ],
+    "title": "基础自动视觉Provider",
+    "scope": "src/packages/providers/**; src/apps/server/**; src/apps/web/**; src/tests/providers/**",
+    "requirements": "实际HOG/授权ONNX基线，离线job、候选映射、人工复核；跑独立holdout",
+    "acceptance": "T03/T04真实自动门；A单独可测；失败记录不影响M4",
+    "fallback": "关闭CV，保持人工",
+    "docs": "BUSINESS_LOGIC.md §5; TESTING.md",
+    "test": "integration",
+    "priority": "P1"
+  },
+  {
+    "id": "A23",
+    "owner": "A",
+    "stage": "M6",
+    "dependencies": [
+      "A21"
+    ],
+    "title": "最终发布与选择性增强集成",
+    "scope": "README.md; src/README.md; product/README.md; docs/**; src/apps/**; package*.json",
+    "requirements": "整合实际通过的增强，不强依赖任一B/C；三README、许可、部署、安全、真实/备用演示",
+    "acceptance": "G6真实复现，明确M4/M5/支线实际等级",
+    "fallback": "未通过增强禁用，部分提交诚实说明",
+    "docs": "DEPLOYMENT.md; product/demo.md",
+    "test": "e2e",
+    "priority": "P2"
+  },
+  {
+    "id": "B01",
+    "owner": "B",
+    "stage": "M5",
+    "dependencies": [
+      "A02"
+    ],
+    "title": "真实数据与检测基线",
+    "scope": "src/plugins/vision/**; src/tests/vision/**",
+    "requirements": "建立授权清单、session split、CPU/GPU实测，预训练检测候选",
+    "acceptance": "独立推理60s，留出检测报告、许可",
+    "fallback": "无权重/许可用HOG诊断或BLOCKED",
+    "docs": "TESTING.md; BUSINESS_LOGIC.md §5/6",
+    "test": "integration",
+    "priority": "P1"
+  },
+  {
+    "id": "B02",
+    "owner": "B",
+    "stage": "M5",
+    "dependencies": [
+      "B01"
+    ],
+    "title": "单机追踪与身份评估",
+    "scope": "src/plugins/vision/**; src/tests/vision/**",
+    "requirements": "ByteTrack或关联、ID映射、缺失和交叉",
+    "acceptance": "真实IDF1、coverage、switches，T04",
+    "fallback": "人工纠正，不强配",
+    "docs": "TESTING.md; BUSINESS_LOGIC.md §5/6",
+    "test": "integration",
+    "priority": "P1"
+  },
+  {
+    "id": "B03",
+    "owner": "B",
+    "stage": "M5",
+    "dependencies": [
+      "B01"
+    ],
+    "title": "足点与姿态增强",
+    "scope": "src/plugins/vision/**; src/tests/vision/**",
+    "requirements": "接地/遮挡识别、脚点与bbox代理分离",
+    "acceptance": "足点误差对比，失败样本",
+    "fallback": "bbox低可信/人工",
+    "docs": "TESTING.md; BUSINESS_LOGIC.md §5/6",
+    "test": "integration",
+    "priority": "P1"
+  },
+  {
+    "id": "B04",
+    "owner": "B",
+    "stage": "M5",
+    "dependencies": [
+      "B02"
+    ],
+    "title": "模型优化和消融",
+    "scope": "src/plugins/vision/**; src/tests/vision/**",
+    "requirements": "先阈值ROI、若有证据再微调，隔离holdout",
+    "acceptance": "T03/T04基线对照与复现",
+    "fallback": "保留基线或关闭",
+    "docs": "TESTING.md; BUSINESS_LOGIC.md §5/6",
+    "test": "integration",
+    "priority": "P1"
+  },
+  {
+    "id": "B05",
+    "owner": "B",
+    "stage": "M5",
+    "dependencies": [
+      "B02",
+      "B03"
+    ],
+    "title": "候选审查适配器",
+    "scope": "src/plugins/vision/**; src/tests/vision/**",
+    "requirements": "输出schema候选和job状态、可禁用接口",
+    "acceptance": "fixtures契约及真实片，主干不改",
+    "fallback": "A基础provider/人工",
+    "docs": "TESTING.md; BUSINESS_LOGIC.md §5/6",
+    "test": "integration",
+    "priority": "P1"
+  },
+  {
+    "id": "B06",
+    "owner": "B",
+    "stage": "M6",
+    "dependencies": [
+      "B05"
+    ],
+    "title": "双机同步",
+    "scope": "src/plugins/vision/**; src/tests/vision/**",
+    "requirements": "真实同时录制PTS、首尾+独立事件拟合",
+    "acceptance": "T02通过",
+    "fallback": "单机",
+    "docs": "TESTING.md; BUSINESS_LOGIC.md §5/6",
+    "test": "integration",
+    "priority": "P2"
+  },
+  {
+    "id": "B07",
+    "owner": "B",
+    "stage": "M6",
+    "dependencies": [
+      "B06"
+    ],
+    "title": "多机身份融合",
+    "scope": "src/plugins/vision/**; src/tests/vision/**",
+    "requirements": "门控/权重/冲突、对照实验",
+    "acceptance": "T05有效性报告",
+    "fallback": "单机",
+    "docs": "TESTING.md; BUSINESS_LOGIC.md §5/6",
+    "test": "integration",
+    "priority": "P2"
+  },
+  {
+    "id": "B08",
+    "owner": "B",
+    "stage": "M6",
+    "dependencies": [
+      "B01"
+    ],
+    "title": "羽毛球轨迹",
+    "scope": "src/plugins/vision/**; src/tests/vision/**",
+    "requirements": "授权TrackNet权重、可见/缺失、独立球数据",
+    "acceptance": "T06指标报告",
+    "fallback": "隐藏球路",
+    "docs": "TESTING.md; BUSINESS_LOGIC.md §5/6",
+    "test": "integration",
+    "priority": "P2"
+  },
+  {
+    "id": "B09",
+    "owner": "B",
+    "stage": "M6",
+    "dependencies": [
+      "B07"
+    ],
+    "title": "真实3D专项",
+    "scope": "src/plugins/vision/**; src/tests/vision/**",
+    "requirements": "内外参、同步、三角测量，独立真值",
+    "acceptance": "真实3D误差报告",
+    "fallback": "仅2D/简化3D",
+    "docs": "TESTING.md; BUSINESS_LOGIC.md §5/6",
+    "test": "integration",
+    "priority": "P2"
+  },
+  {
+    "id": "B10",
+    "owner": "B",
+    "stage": "M6",
+    "dependencies": [
+      "B05"
+    ],
+    "title": "Live视觉采集",
+    "scope": "src/plugins/vision/**; src/tests/vision/**",
+    "requirements": "真实相机帧、吞吐、丢帧和延迟",
+    "acceptance": "T11实机报告",
+    "fallback": "离线Replay",
+    "docs": "TESTING.md; BUSINESS_LOGIC.md §5/6",
+    "test": "integration",
+    "priority": "P2"
+  },
+  {
+    "id": "C01",
+    "owner": "C",
+    "stage": "M5",
+    "dependencies": [
+      "A02"
+    ],
+    "title": "专业复盘工作台",
+    "scope": "src/plugins/studio/**; src/tests/studio/**; product/ui/**",
+    "requirements": "fixture视频/时间轴、来源与质量状态、适配移动",
+    "acceptance": "独立mock UI且明显模拟，组件测试",
+    "fallback": "A基础UI",
+    "docs": "UX_SPEC.md; EXTENSIONS.md; CONTRACTS.md",
+    "test": "e2e",
+    "priority": "P1"
+  },
+  {
+    "id": "C02",
+    "owner": "C",
+    "stage": "M5",
+    "dependencies": [
+      "C01"
+    ],
+    "title": "多轨时间轴和同步控制",
+    "scope": "src/plugins/studio/**; src/tests/studio/**; product/ui/**",
+    "requirements": "轨迹/回合/批注/播放，跟随自由",
+    "acceptance": "fixture与真实集成分别验证",
+    "fallback": "基础时间轴",
+    "docs": "UX_SPEC.md; EXTENSIONS.md; CONTRACTS.md",
+    "test": "e2e",
+    "priority": "P1"
+  },
+  {
+    "id": "C03",
+    "owner": "C",
+    "stage": "M5",
+    "dependencies": [
+      "C01"
+    ],
+    "title": "交互式战术比较界面",
+    "scope": "src/plugins/studio/**; src/tests/studio/**; product/ui/**",
+    "requirements": "分支拖拽、覆盖图、原始/假设区别",
+    "acceptance": "T09组件测试和数据隔离",
+    "fallback": "A基础战术板",
+    "docs": "UX_SPEC.md; EXTENSIONS.md; CONTRACTS.md",
+    "test": "e2e",
+    "priority": "P1"
+  },
+  {
+    "id": "C04",
+    "owner": "C",
+    "stage": "M5",
+    "dependencies": [
+      "C01"
+    ],
+    "title": "简化3D复盘",
+    "scope": "src/plugins/studio/**; src/tests/studio/**; product/ui/**",
+    "requirements": "Three.js按地面xy渲染、旋转、选择、来源标签",
+    "acceptance": "2D/3D同一点同时间；明确非真实3D",
+    "fallback": "2D",
+    "docs": "UX_SPEC.md; EXTENSIONS.md; CONTRACTS.md",
+    "test": "e2e",
+    "priority": "P1"
+  },
+  {
+    "id": "C05",
+    "owner": "C",
+    "stage": "M6",
+    "dependencies": [
+      "C02"
+    ],
+    "title": "训练档案",
+    "scope": "src/plugins/studio/**; src/tests/studio/**; product/ui/**",
+    "requirements": "按条件与coverage比较多场",
+    "acceptance": "不可比较情况提示",
+    "fallback": "单场报告",
+    "docs": "UX_SPEC.md; EXTENSIONS.md; CONTRACTS.md",
+    "test": "e2e",
+    "priority": "P2"
+  },
+  {
+    "id": "C06",
+    "owner": "C",
+    "stage": "M6",
+    "dependencies": [
+      "C02"
+    ],
+    "title": "第二运动配置",
+    "scope": "src/plugins/studio/**; src/tests/studio/**; product/ui/**",
+    "requirements": "篮球/排球模板，基础轨迹与人数配置",
+    "acceptance": "第二模板测试，不称专项",
+    "fallback": "羽毛球",
+    "docs": "UX_SPEC.md; EXTENSIONS.md; CONTRACTS.md",
+    "test": "e2e",
+    "priority": "P2"
+  },
+  {
+    "id": "C07",
+    "owner": "C",
+    "stage": "M6",
+    "dependencies": [
+      "C02"
+    ],
+    "title": "回合切分与视频片段",
+    "scope": "src/plugins/studio/**; src/tests/studio/**; product/ui/**",
+    "requirements": "候选分段、纠正、权限导出",
+    "acceptance": "人工编辑与PTS对齐",
+    "fallback": "手工回合",
+    "docs": "UX_SPEC.md; EXTENSIONS.md; CONTRACTS.md",
+    "test": "e2e",
+    "priority": "P2"
+  },
+  {
+    "id": "C08",
+    "owner": "C",
+    "stage": "M6",
+    "dependencies": [
+      "A02"
+    ],
+    "title": "冰岩活动接口",
+    "scope": "src/plugins/studio/**; src/tests/studio/**; product/ui/**",
+    "requirements": "仅授权API，活动元数据映射",
+    "acceptance": "实际接口测试；不假设权限",
+    "fallback": "手工建赛",
+    "docs": "UX_SPEC.md; EXTENSIONS.md; CONTRACTS.md",
+    "test": "e2e",
+    "priority": "P2"
+  },
+  {
+    "id": "C09",
+    "owner": "C",
+    "stage": "M6",
+    "dependencies": [
+      "C02"
+    ],
+    "title": "分享和Live工作台",
+    "scope": "src/plugins/studio/**; src/tests/studio/**; product/ui/**",
+    "requirements": "授权链接、只读/权限、实际直播状态UI",
+    "acceptance": "真实撤权/错误状态、独立fixture",
+    "fallback": "本地报告/离线",
+    "docs": "UX_SPEC.md; EXTENSIONS.md; CONTRACTS.md",
+    "test": "e2e",
+    "priority": "P2"
+  }
+]

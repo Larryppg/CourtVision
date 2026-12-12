@@ -1,0 +1,69 @@
+{
+  "session": "calvin-seng-32029245",
+  "media_sha256": "5a1e3409060c944848403e236c9935e1aa9f03ecc51ce8653d5efca87faa9524",
+  "kind": "manually_estimated_diagnostic",
+  "display_dimensions": [960, 540],
+  "sampling": "Reference frame indices 0,30,...,270 selected at one-second intervals before reviewing detections. Coordinates are from unannotated frames. Each player is named by clothing or starting position, not an inferred identity.",
+  "frames": {
+    "0": {
+      "near_left": {"bbox": [143,128,280,448], "foot": [177,441]},
+      "near_right": {"bbox": [602,126,704,434], "foot": [668,426]},
+      "far_dark": {"bbox": [498,251,556,380], "foot": [531,376]},
+      "far_light": {"bbox": [463,257,508,375], "foot": [489,371]}
+    },
+    "30": {
+      "near_left": {"bbox": [145,127,290,448], "foot": [177,442]},
+      "near_right": {"bbox": [602,122,696,433], "foot": [672,424]},
+      "far_dark": {"bbox": [496,250,553,380], "foot": [532,376]},
+      "far_light": {"bbox": [470,256,507,374], "foot": [490,370]}
+    },
+    "60": {
+      "near_left": {"bbox": [229,158,338,416], "foot": [322,410]},
+      "near_right": {"bbox": [571,96,681,440], "foot": [625,424]},
+      "far_dark": {"bbox": [445,250,515,376], "foot": null},
+      "far_light": {"bbox": null, "foot": null, "status": "heavy player occlusion"}
+    },
+    "90": {
+      "near_left": {"bbox": [32,138,215,433], "foot": [46,428]},
+      "near_right": {"bbox": [515,50,667,470], "foot": [574,465]},
+      "far_dark": {"bbox": [319,246,382,376], "foot": null},
+      "far_light": {"bbox": [460,248,509,366], "foot": [487,363]}
+    },
+    "120": {
+      "near_left": {"bbox": null, "foot": null, "status": "mostly outside frame"},
+      "near_right": {"bbox": [485,25,654,478], "foot": null},
+      "far_dark": {"bbox": [243,236,295,376], "foot": [258,372]},
+      "far_light": {"bbox": [456,249,510,369], "foot": [467,365]}
+    },
+    "150": {
+      "near_left": {"bbox": [0,26,189,482], "foot": [75,453], "status": "partial at left edge"},
+      "near_right": {"bbox": [502,153,669,436], "foot": [643,429]},
+      "far_dark": {"bbox": [264,245,331,376], "foot": [306,371]},
+      "far_light": {"bbox": null, "foot": null, "status": "heavy player occlusion"}
+    },
+    "180": {
+      "near_left": {"bbox": [171,96,359,439], "foot": [194,429]},
+      "near_right": {"bbox": [544,152,639,415], "foot": [586,409]},
+      "far_dark": {"bbox": [418,246,468,376], "foot": [438,372]},
+      "far_light": {"bbox": null, "foot": null, "status": "heavy player occlusion"}
+    },
+    "210": {
+      "near_left": {"bbox": [185,106,375,439], "foot": [201,430]},
+      "near_right": {"bbox": [632,180,757,415], "foot": [735,403]},
+      "far_dark": {"bbox": [438,258,505,373], "foot": [472,368]},
+      "far_light": {"bbox": [550,253,602,366], "foot": [588,363]}
+    },
+    "240": {
+      "near_left": {"bbox": [170,114,374,441], "foot": [333,424]},
+      "near_right": {"bbox": [681,119,789,425], "foot": [745,417]},
+      "far_dark": {"bbox": [424,250,479,374], "foot": [449,368]},
+      "far_light": {"bbox": [559,255,608,365], "foot": [590,359]}
+    },
+    "270": {
+      "near_left": {"bbox": [60,178,211,447], "foot": [175,411]},
+      "near_right": {"bbox": [624,111,792,433], "foot": [650,426]},
+      "far_dark": {"bbox": [403,247,462,374], "foot": [444,368]},
+      "far_light": {"bbox": [501,253,571,365], "foot": [536,360]}
+    }
+  }
+}

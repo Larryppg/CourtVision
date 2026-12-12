@@ -1,0 +1,232 @@
+[
+  {
+    "type": "TrackSample",
+    "data": {
+      "player_id": "p1",
+      "t_ms": 1000,
+      "xy_m": [
+        2,
+        3
+      ],
+      "state": "missing",
+      "source": "simulated",
+      "score": null,
+      "observation_ids": [
+        "o1"
+      ],
+      "calibration_id": "cal1"
+    }
+  },
+  {
+    "type": "Calibration",
+    "data": {
+      "id": "cal1",
+      "media_id": "m1",
+      "start_ms": 0,
+      "end_ms": 20000,
+      "H": [
+        [
+          0.01,
+          0,
+          0
+        ],
+        [
+          0,
+          0.01,
+          0
+        ],
+        [
+          0,
+          0,
+          1
+        ]
+      ],
+      "fit_points": [
+        {
+          "pixel": [
+            0,
+            0
+          ],
+          "court_m": [
+            0,
+            0
+          ]
+        },
+        {
+          "pixel": [
+            610.0,
+            0
+          ],
+          "court_m": [
+            6.1,
+            0
+          ]
+        },
+        {
+          "pixel": [
+            0,
+            1340.0
+          ],
+          "court_m": [
+            0,
+            13.4
+          ]
+        },
+        {
+          "pixel": [
+            610.0,
+            1340.0
+          ],
+          "court_m": [
+            6.1,
+            13.4
+          ]
+        },
+        {
+          "pixel": [
+            0,
+            670.0
+          ],
+          "court_m": [
+            0,
+            6.7
+          ]
+        },
+        {
+          "pixel": [
+            610.0,
+            670.0
+          ],
+          "court_m": [
+            6.1,
+            6.7
+          ]
+        }
+      ],
+      "check_points": [
+        {
+          "pixel": [
+            100,
+            100
+          ],
+          "court_m": [
+            1,
+            1
+          ]
+        },
+        {
+          "pixel": [
+            500,
+            100
+          ],
+          "court_m": [
+            5,
+            1
+          ]
+        },
+        {
+          "pixel": [
+            100,
+            1200
+          ],
+          "court_m": [
+            1,
+            12
+          ]
+        },
+        {
+          "pixel": [
+            500,
+            1200
+          ],
+          "court_m": [
+            5,
+            12
+          ]
+        },
+        {
+          "pixel": [
+            300,
+            400
+          ],
+          "court_m": [
+            3,
+            4
+          ]
+        },
+        {
+          "pixel": [
+            300,
+            900
+          ],
+          "court_m": [
+            3,
+            9
+          ]
+        }
+      ],
+      "p95_m": 0.5,
+      "state": "ACCEPTED",
+      "rev": 1
+    }
+  },
+  {
+    "type": "Branch",
+    "data": {
+      "id": "b1",
+      "match_id": "match1",
+      "reference_revision": "r1",
+      "t_ms": 1000,
+      "positions": [
+        {
+          "player_id": "p1",
+          "xy_m": [
+            2.5,
+            3
+          ],
+          "source": "hypothesis"
+        }
+      ],
+      "speed_m_s": 9,
+      "window_s": 1,
+      "half": "near",
+      "rev": 1,
+      "state": "SAVED"
+    }
+  },
+  {
+    "type": "Command",
+    "data": {
+      "op_id": "op1",
+      "room_id": "room1",
+      "actor_id": "host1",
+      "resource_id": "b1",
+      "base_rev": 0,
+      "type": "branch.upsert",
+      "payload": {
+        "position_ms": 1000,
+        "playing": false,
+        "rate": 1,
+        "rev": 1
+      }
+    }
+  },
+  {
+    "type": "TrackSample",
+    "data": {
+      "player_id": "p1",
+      "t_ms": -1,
+      "xy_m": [
+        2,
+        3
+      ],
+      "state": "observed",
+      "source": "simulated",
+      "score": null,
+      "observation_ids": [
+        "o1"
+      ],
+      "calibration_id": "cal1"
+    }
+  }
+]
