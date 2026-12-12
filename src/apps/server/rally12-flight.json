@@ -1,0 +1,16 @@
+{
+  "sha256": "dbf710bb8c2595da614329ab48888045bf4f0ff2fef772d3c18256c46a50dab8",
+  "end_note": "末拍触网后受遮挡，落点待核",
+  "anchors": [
+    {"frame_index": 40, "point": [0.585, 0.67, 0.183], "pixel": [2011, 560], "kind": "hit"},
+    {"frame_index": 63, "point": [0.523, 0.39, 0.109], "pixel": [1944, 867], "kind": "hit"},
+    {"frame_index": 87, "point": [0.623, 0.61, 0.108], "pixel": [2062, 682], "kind": "hit"},
+    {"frame_index": 125, "point": [0.979, 0.05, 0.195], "pixel": [3263, 1292], "kind": "hit"},
+    {"frame_index": 164, "point": [0.713, 0.93, 0.347], "pixel": [2117, 293], "kind": "hit"},
+    {"frame_index": 200, "point": [0.309, 0.09, 0.429], "pixel": [1329, 592], "kind": "hit"},
+    {"frame_index": 218, "point": [0.58, 0.77, 0.208], "pixel": [1999, 486], "kind": "hit"},
+    {"frame_index": 236, "point": [0.747, 0.29, 0.236], "pixel": [2359, 767], "kind": "hit"},
+    {"frame_index": 250, "point": [0.753, 0.84, 0.402], "pixel": [2174, 253], "kind": "hit"},
+    {"frame_index": 272, "point": [0.633, 0.17, 0.348], "pixel": [2206, 686], "kind": "hit"}
+  ]
+}

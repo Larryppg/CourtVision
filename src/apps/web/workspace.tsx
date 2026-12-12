@@ -57,6 +57,7 @@ export function Workspace({ credentials, onClose, onAuthorizationLost, remember 
   const rally = snapshot?.rallies.find(item => item.id === rallyId) ?? null;
   const [mobile, setMobile] = useState<"video" | "court">("video");
   const [courtLayer, setCourtLayer] = useState<"observations" | "tactics" | "heat">("observations");
+  const [flightMount, setFlightMount] = useState<HTMLDivElement | null>(null);
   const [motionMount, setMotionMount] = useState<HTMLDivElement | null>(null);
   const [toolsEpoch, redrawTools] = useState(0);
   const [shotPin,setShotPin]=useState<{id:string}|null>(null);
@@ -431,8 +432,9 @@ export function Workspace({ credentials, onClose, onAuthorizationLost, remember 
         </section>
         {media && <FlightReplay key={media.id} snapshot={snapshot} frame={activeFrame}
           roomId={credentials.room_id} token={token} locked={locked} playing={replay.playing}
+          planMount={flightMount} showCourt={() => setMobile("court")}
           courtActive={mobile==="court"} showVideo={() => setMobile("video")} overlay={pictureReady && !player?.seeking ? shotOverlay : null}
-          jump={(f, id) => { setMobile("video"); setRallyId(id ?? ""); video.current?.pause(); seek(f.t_ms, f.frame_index); }} />}
+          jump={(f, id, preserveView) => { if (!preserveView) setMobile("video"); setRallyId(id ?? ""); video.current?.pause(); seek(f.t_ms, f.frame_index); }} />}
         <section className="panel court-panel" aria-labelledby="court-title">
           <div className="panel-heading">
             <h2 id="court-title"><Icon name="court" />球场俯视图</h2>
@@ -446,7 +448,7 @@ export function Workspace({ credentials, onClose, onAuthorizationLost, remember 
             if (event.target !== event.currentTarget) return;
             const rect = event.currentTarget.getBoundingClientRect();
             activeCourtLayer.place([(event.clientX - rect.left) / rect.width * 6.1, (1 - (event.clientY - rect.top) / rect.height) * 13.4]);
-          } : undefined}>{activeCourtLayer ? activeCourtLayer.markers : courtLayer === "heat" ? tactics.current?.heat : <><CourtTrail samples={trail} players={snapshot.match.players} currentOnly={projected !== null} />{points.map((sample) => {
+          } : undefined}>{activeCourtLayer ? activeCourtLayer.markers : courtLayer === "heat" ? tactics.current?.heat : <><CourtTrail samples={trail} players={snapshot.match.players} currentOnly={projected !== null} />{courtLayer === "observations" && <div className="court-flight" ref={setFlightMount} />}{points.map((sample) => {
             const slot = snapshot.match.players.findIndex(p => p.id === sample.player_id);
             const player = snapshot.match.players[slot];
             const origin = "reviewLabel" in sample ? String(sample.reviewLabel) : sourceLabel(sample.source, true);
@@ -456,7 +458,7 @@ export function Workspace({ credentials, onClose, onAuthorizationLost, remember 
               data-team={player?.team} data-state={sample.state} key={sample.player_id} title={label} aria-label={label}
               style={{...coords([sample.xy_m![0] / 6.1, 1 - sample.xy_m![1] / 13.4]), background:trackingColors[slot]}}>{slot+1}</span>;
           })}</>}</CourtTemplate></div>
-          <p className="court-note">{courtLayer === "tactics" ? "假设站位保存到独立战术分支。" : courtLayer === "heat" ? tactics.current?.heatLabel ?? "当前回合没有可用的热图" : calibration ? projected ? "近端在下 · 编号同录像 · 最近 2 秒连续轨迹" : points.length ? "已发布轨迹 · 虚线标记为插值估计" : "当前帧无可用空间观测" : "米制未验证 · 完成下方人工标定后，这里会随录像显示球员站位。"}</p>
+          <p className="court-note">{courtLayer === "tactics" ? "假设站位保存到独立战术分支。" : courtLayer === "heat" ? tactics.current?.heatLabel ?? "当前回合没有可用的热图" : calibration ? projected ? "近端在下 · 编号同录像 · 最近 2 秒连续轨迹" : points.length ? "已发布轨迹 · 虚线标记为插值估计" : "当前帧无可用球员站位" : "米制未验证 · 完成下方人工标定后，这里会随录像显示球员站位。"}</p>
           {snapshot.provenance?.example_id === "rally-19" && <div ref={setMotionMount} />}
         </section>
       </div>

@@ -73,3 +73,7 @@ Command/Event 增量支持 `flight.anchor` 和 `flight.color`。两者的 resour
 - `GET /api/v1/matches/{id}/report` 继续鉴权。选区 `rally_id` 含两端，`branch_id` 需要同回合且原锚在区间内，否则返回 422。普通批注在 `annotations`，行动在 `shots[].actions`，假设和参考版本在 `branch`。差值 `tactics.difference` 不可用时为 null，有效时 gained、lost、overlap 分别为新增、让出和假设双人重叠占半场的比例。CSV 只导出球员统计。
 - 传 `shot_id` 导出选拍卡。可显式传 `compare_id` 和 `criteria`，服务端重新核对相似条件；未指定时优先同一结果所属队的丢分与救回。选拍卡只附选拍、相应行动和匹配的假设方案，多个方案需指定 `branch_id` 才会展示补位结果。回合范围内不自动引入外部拍。HTML 完全离线，打印默认只呈现卡片。
 - `GET /api/v1/examples/status` 返回两项示例的 ready、missing 和可选 error。仅返回固定文件名，不读取用户房间。邀请接口仍仅限 Host，在同源私网 IPv4 场景可附 `qr` PNG 数据 URL。二维码只编码原邀请片段，原片授权默认关闭。
+
+### 球路只读诊断
+
+`courtvision.flight.v1` 兼容新增可选字段。顶层 `model_enabled` 表示是否开启二维球路功能，`pixel_ranges` 每项为 [首帧序,末帧序,状态]，零基闭区间。model、manual、invisible、manual_hidden、missing 依次为直接模型候选、人工球点、模型未检出、人工标不可见、离线缺帧。未覆盖帧没有可用记录。段内 `fit_status` 可为 image_fit、no_calibration、camera_unavailable、no_pixels、insufficient_fit。最后一个阅片端点可带 `end_note` 说明断线原因。只有当前帧处于有效段时才绘制球点。端点样本与候选记录分别解释。

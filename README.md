@@ -51,6 +51,8 @@ npm.cmd install --prefix ./local-data/tools --no-audit --no-fund @ffmpeg-install
 
 ## 可选示例与视觉增强
 
+**多回合球路** · 「体验多回合复盘」中，拖到 00:07.008 或 00:14.717，在「球场俯视图 → 观测」直接查看估算球点、实线和虚线。四段合计 27 拍，来自阅片端点估算。暂停后可手动补点，缺少端点的时段保持空白。
+
 **多视角球路** · 打开「体验已分析示例」，在「多视角球路」点 **7**，切到网边或四视角，点红色仅改变这一拍。自带录像也可以暂停后手动设点。单机位球高和纵深均为估算。[操作、素材与实测](docs/FLIGHT.md)
 
 **逐拍对照** · 准备好[获准使用的 BD12 四段研究录像](src/tests/vision/DRONE-SOURCES.md)后，运行 `python -m src.tests.vision.prepare_doubles_review`。首页「体验多回合复盘」会打开独立房间。从第 2 回合检索其他回合，并排比较近队丢分和成功救回的画面。[演示步骤](product/demo.md) · [实测记录](src/tests/vision/SHOT-REVIEW.md)

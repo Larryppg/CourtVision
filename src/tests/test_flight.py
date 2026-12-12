@@ -105,6 +105,19 @@ class FlightTest(TestCase):
             self.assertTrue(r.is_success, r.text)
             self.assertEqual(self.read()["segments"], [])
 
+    def test_legacy_shots_beyond_edited_rally_are_not_connected(self):
+        store = Store(self.root)
+        with store.connection(write=True) as db:
+            state = store.state(db, room_id=self.host["room_id"])
+            state["rallies"] = [dict(id="r", start_ms=0, end_ms=500)]
+            for i, player in [(0,0), (10,2)]:
+                hitter = self.players[player]["id"]
+                state["annotations"][str(i)] = dict(shot=dict(frame_id=f"clip:{i}", rally_id="r",
+                    hitter_id=hitter, hitter_confirmed=True, hitting_team=self.players[player]["team"],
+                    zones={hitter:"front-left"}))
+            store.save(db, state)
+        self.assertFalse(self.read()["segments"])
+
     def test_editor_change_notifies_viewer_and_filters_members_without_media(self):
         with (self.client.websocket_connect(self.room+"/ws") as watch,
               self.client.websocket_connect(self.room+"/ws") as hidden):

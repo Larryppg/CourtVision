@@ -8,6 +8,24 @@
   font-size: 14px;
   font-variant-numeric: tabular-nums;
 }
+
+.court-template .court-flight { inset: 0; pointer-events: none; }
+.cf-plan { display: block; width: 100%; height: 100%; overflow: visible; filter: drop-shadow(0 1px 1px #10201dec); }
+.cf-plan-label { position: absolute; bottom: -30px; left: 50%; transform: translateX(-50%); color: var(--muted); font-size: 12px; white-space: nowrap; }
+.court-stage:has(.cf-plan) { padding-bottom: 42px; }
+.cv-flight .cf-status { display: flex; align-items: center; flex-wrap: wrap; gap: 5px 14px; color: var(--muted); font-size: 13px; }
+.cv-flight .cf-status b { color: var(--text); font-weight: 600; }
+.cv-flight .cf-status button { background: transparent; padding: 2px 0; color: var(--accent); }
+.workspace-grid > .cv-flight:not(.cf-open) { flex-wrap: wrap; gap: 8px 14px; min-width: 0; }
+.cv-flight:not(.cf-open) .cf-status { flex: 1 0 100%; }
+@media (min-width: 991px) {
+  .cv-flight:not(.cf-open) .cf-shots { flex: 1; }
+}
+@media (max-width: 990px) {
+  .workspace-grid > .cv-flight { flex-direction: column; align-items: stretch; }
+  .workspace-grid > .cv-flight:not(.cf-open) { flex-wrap: nowrap; }
+  .cv-flight:not(.cf-open) .cf-status { flex: none; }
+}
 .cv-flight .cf-line, .cv-flight .cf-row, .cv-flight .cf-shots {
   display: flex;
   gap: 8px;
@@ -20,8 +38,9 @@
 .cv-flight label.cf-sub { display: inline-flex; align-items: center; gap: 6px; }
 .cv-flight button { padding: 6px 10px; font-size: 13px; }
 .cv-flight .cf-toggle { margin-left: auto; color: var(--accent); }
-.cv-flight .cf-shots { gap: 6px; }
+.cv-flight .cf-shots { gap: 6px; flex-wrap: nowrap; overflow-x: auto; min-width: 0; padding: 3px; scrollbar-width: thin; }
 .cv-flight .cf-shots button {
+  flex: none;
   min-width: 32px;
   padding: 5px 8px;
   color: var(--text);
@@ -108,11 +127,11 @@
   transform: translate(-50%, -50%);
   box-shadow: 0 0 0 1px #09252d88;
 }
-@media(min-width: 901px) {
+@media(min-width: 991px) {
   .workspace-grid:has(> .cv-flight.cf-open) { grid-template-columns: minmax(0,1.16fr) minmax(0,1fr); }
 }
-@media(max-width: 900px) {
-  .workspace-grid > .cv-flight { flex-direction: column; align-items: stretch; gap: 8px; }
+@media(max-width: 990px) {
+  .workspace-grid > .cv-flight { gap: 8px; }
   .workspace-grid:has(> .cv-flight.cf-open) { grid-template-columns: minmax(0,1fr); }
   .workspace-grid.show-court > .cv-flight.cf-open { display: none; }
   .workspace-grid.show-court:has(> .cv-flight.cf-open) > .court-panel { display: flex; }

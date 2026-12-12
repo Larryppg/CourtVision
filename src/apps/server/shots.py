@@ -30,7 +30,10 @@ def source_reference(record, frames, frame):
     ref = {k: frame[k] for k in ("frame_id", "t_ms", "frame_index", "pts", "time_base_num", "time_base_den")}
     ref["media_id"] = media["id"]
     for segment in record["provenance"].get("segments", []):
-        start, count = segment["start_index"], segment["count"]
+        start, count = segment.get("start_index"), segment.get("count")
+        if (type(start) is not int or type(count) is not int or start < 0 or start+count > len(frames)
+                or not segment.get("file") or not segment.get("sha256")):
+            continue
         if start <= frame["frame_index"] < start + count:
             ticks = frame["pts"] - frames[start]["pts"]
             elapsed = Fraction(ticks * frame["time_base_num"], frame["time_base_den"])

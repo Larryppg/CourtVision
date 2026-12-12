@@ -103,6 +103,13 @@ test("独立原片不使用种子或标定，按真实展示帧手动设点并�
   await page.getByLabel("授权范围").fill("作者公开研究素材，本地非商业评估");
   await page.getByLabel("我已获准在 CourtVision 导入和使用此录像").check();
   await button(page,"确认导入").click();
+  await expect(page.locator(".cf-status")).toContainText("还没有击球点");
+  await expect(page.locator(".cf-status")).toContainText("未标定");
+  await expect(page.locator(".cf-plan")).toHaveCount(0);
+  await button(page,"补球点").click();
+  await expect(button(page,"估算球点位置")).toBeVisible();
+  await button(page,"收起设点").click();
+  await button(page,"返回俯视图").click();
   await button(page,"打开四视角").click();
   await expect(page.locator(".cf-shots")).toHaveCount(0);
   const scene=page.locator(".cf-cameras");
@@ -124,6 +131,13 @@ test("独立原片不使用种子或标定，按真实展示帧手动设点并�
   await expect(page.locator(".cv-flight")).toContainText("端点估算 · 手动设点");
   await expect(scene.locator("canvas")).toHaveCount(4);
   await page.locator(".workspace-grid").screenshot({path:info.outputPath("manual-r12.png")});
+  await button(page,"返回俯视图").click();
+  await expect(page.locator(".cf-plan")).toHaveAttribute("data-shot","2");
+  await page.getByLabel("视频时间轴").fill("3300");
+  await expect(page.locator(".cf-plan")).toHaveCount(0);
+  await expect(page.locator(".cf-status")).toContainText("缺下一次击球或落地点");
+  await button(page,"定位有效拍").click();
+  await expect(page.locator(".cf-plan")).toHaveAttribute("data-shot","2");
   await page.reload();
   await button(page,"查看第 1 拍").click();
   await expect(scene).toHaveAttribute("data-shot","1");

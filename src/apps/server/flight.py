@@ -10,7 +10,13 @@ from src.packages.geometry.flight import approximate_camera, estimate
 from src.packages.session_core.commands import resolve_frame
 from src.packages.session_core.store import Fault, read_frames
 
+# Keep the extra review tables scoped to the prepared example. A direct R12
+# import remains a clean recording for the manual two-point workflow.
 SEEDS = {VIDEO_SHA: ("rally19-flight.json", 380), ball_track.R10_SHA: ("rally10-flight.json", 174)}
+DOUBLES_SEEDS = {
+    "52e45b704dc32cb049b879673087e7935e4b4172b43e06f734684de250f0e118": ("rally1-flight.json", 132),
+    "dbf710bb8c2595da614329ab48888045bf4f0ff2fef772d3c18256c46a50dab8": ("rally12-flight.json", 321),
+}
 R19_BUNDLE = ball_track.R10_BUNDLE.with_name("r19-flight.json")
 DEFAULT_COLOR = "#e3ff48"
 
@@ -18,7 +24,7 @@ DEFAULT_COLOR = "#e3ff48"
 def _source_clips(record, frames, warnings):
     provenance = record["provenance"]
     clips = provenance.get("segments")
-    if not clips and record.get("example_id") != "doubles-review":
+    if not clips and (record.get("example_id") or provenance.get("example_id")) != "doubles-review":
         return [dict(start_index=0, count=len(frames), sha256=provenance.get("sha256"))]
     # Do not collapse a broken montage into one apparently continuous recording.
     cursor = 0
@@ -28,7 +34,7 @@ def _source_clips(record, frames, warnings):
             break
         cursor += clip["count"]
     else:
-        if cursor == len(frames):
+        if clips and cursor == len(frames):
             if any(not c.get("sha256") for c in clips):
                 warnings.append("部分片段缺少原片哈希，已停用对应读片记录。")
             return clips
@@ -41,18 +47,24 @@ def _load_seeds(record, clips, warnings):
     for clip in clips:
         sha = clip.get("sha256")
         entry = SEEDS.get(sha)
+        if not entry and (record.get("example_id") or record["provenance"].get("example_id")) == "doubles-review":
+            entry = DOUBLES_SEEDS.get(sha)
         if not entry:
             continue
         name, count = entry
         try:
             seed = json.loads(Path(__file__).with_name(name).read_text(encoding="utf-8"))
-            if (seed["sha256"] != sha or clip["count"] != count or
+            if (seed["sha256"] != sha or clip["count"] != count or not seed["anchors"] or
                     any(not 0 <= a["frame_index"] < clip["count"] for a in seed["anchors"])):
                 raise ValueError
+            reviewed = {}
             for item in seed["anchors"]:
                 index = clip["start_index"] + item["frame_index"]
-                result[index] = dict(kind=item["kind"], point=item["point"], pixel=item["pixel"],
-                                     source="review_estimate")
+                reviewed[index] = dict(kind=item["kind"], point=item["point"], pixel=item["pixel"],
+                                       source="review_estimate")
+            if seed.get("end_note"):
+                reviewed[max(reviewed)]["end_note"] = seed["end_note"]
+            result.update(reviewed)
         except (OSError, ValueError, KeyError, TypeError):
             warnings.append("本机读片记录不完整，可手动添加击球点。")
     return result
@@ -191,6 +203,12 @@ def read_flight(store, db, state, ball_enabled):
         numbers[key] += 1
         if (key != (b["clip_start"], b["rally_id"]) or not a["point"] or not b["point"]
                 or b["t_ms"] <= a["t_ms"] or b["t_ms"] - a["t_ms"] > 4000):
+            continue
+        # A legacy annotation may still name a deleted or shortened rally.
+        if a["rally_id"] is not None and not any(
+                r["id"] == a["rally_id"] and r["start_ms"] <= a["t_ms"] and b["t_ms"] <= r["end_ms"]
+                for r in state["rallies"]):
+            warnings.append("击球点已超出所属回合，已断开。")
             continue
         # Two unassigned ends can still enclose an entire rally. Overlapping
         # rallies are ambiguous too, even when the first matching ID is equal.

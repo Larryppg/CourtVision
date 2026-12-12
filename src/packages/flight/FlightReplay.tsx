@@ -4,36 +4,17 @@ import { newId, request, timecode, type Frame, type Snapshot } from "../../apps/
 import { drawFlight, type FlightScene, type Point3, type View } from "./projection";
 import "./flight.css";
 
-type Cursor = Pick<Frame, "frame_index" | "t_ms">;
-type Sample = Cursor & { point: Point3; model_pixel?: [number,number] };
-type Anchor = Cursor & {
-  frame_id: string; kind: "hit" | "landing" | "unknown"; point: Point3 | null;
-  source: string; clip_start: number; rally_id: string | null;
-};
-type Segment = {
-  frame_id: string; number: number; start_index: number; end_index: number;
-  start_ms: number; end_ms: number; color: string; color_rev: number;
-  method: "image_fit" | "anchor_estimate"; inlier_count: number | null;
-  evidence_count: number; manual_count: number; samples: Sample[];
-  clip_start: number; rally_id: string | null;
-};
-type Replay = {
-  enabled: boolean; rev: number; anchors: Anchor[]; segments: Segment[];
-  warnings: string[]; anchor_revs: Record<string, number>; simulated: boolean;
-};
+import { FlightInfo, FlightPlan, sources, type Cursor, type Anchor, type Segment, type Replay } from "./FlightInfo";
+
 type Props = {
   snapshot: Snapshot & { flight_revision?: number };
   frame?: Frame; token: string; roomId: string; locked: boolean;
-  jump: (frame: Cursor, rally: string | null) => void; playing: boolean; showVideo: () => void;
-  overlay: HTMLDivElement | null; courtActive: boolean;
+  jump: (frame: Cursor, rally: string | null, preserveView?: boolean) => void; playing: boolean; showVideo: () => void;
+  overlay: HTMLDivElement | null; courtActive: boolean; planMount: HTMLDivElement | null; showCourt: () => void;
 };
 const views = { oblique: "斜上方", net: "网边", top: "正上方", reverse: "反向斜视" };
 const cameras = Object.keys(views) as View[];
 const colors = { 荧光黄: "#e3ff48", 红色: "#ff574a", 天蓝: "#62dfff", 橙色: "#ffaf44", 粉紫: "#ef9aff" };
-const sources: Record<string, string> = {
-  zone_estimate: "击球者分区", stance_estimate: "击球者站位", manual_estimate: "手动设点",
-  review_estimate: "人工读片", missing: "位置待补",
-};
 
 function Camera({ view, scene, number, single, toggle }: {
   view: View; scene: FlightScene; number?: number; single: boolean; toggle: () => void;
@@ -116,9 +97,9 @@ function AnchorEditor({ frame, anchor, rev, busy, save }: {
   </div>;
 }
 
-export function FlightReplay({ snapshot, frame, roomId, token, jump, locked, playing, showVideo, overlay, courtActive }: Props) {
+export function FlightReplay({ snapshot, frame, roomId, token, jump, locked, playing, showVideo, overlay, courtActive, planMount, showCourt }: Props) {
   const roomPath = "/rooms/" + encodeURIComponent(roomId);
-  const [data, setData] = useState<Replay>();
+  const [loaded, setLoaded] = useState<{ data:Replay; scope:string }>();
   const [error, setError] = useState("");
   const [open, setOpen] = useState(false);
   const [editing, setEditing] = useState(false);
@@ -128,7 +109,10 @@ export function FlightReplay({ snapshot, frame, roomId, token, jump, locked, pla
   const [view, setView] = useState<View | "all">("all");
   const shotStrip = useRef<HTMLDivElement>(null);
   const index = frame?.frame_index ?? -1;
-  const current = data?.segments?.findLast(s => s.start_index <= index && s.end_index >= index);
+  const scope = JSON.stringify(snapshot.rallies);
+  const data = loaded?.data;
+  const current = loaded?.scope === scope
+    ? data?.segments?.findLast(s => s.start_index <= index && s.end_index >= index) : undefined;
   useLayoutEffect(() => {
     const strip = shotStrip.current;
     const active = strip?.querySelector<HTMLButtonElement>('button[aria-pressed="true"]');
@@ -154,15 +138,15 @@ export function FlightReplay({ snapshot, frame, roomId, token, jump, locked, pla
   useEffect(() => {
     const abort = new AbortController();
     request<Replay>(roomPath+"/flight", { token, signal:abort.signal }).then(result => {
-      if (!abort.signal.aborted) setData(result);
+      if (!abort.signal.aborted) setLoaded({data:result, scope});
     }).catch(reason => {
       if (!abort.signal.aborted) {
-        setData(undefined);
+        setLoaded(undefined);
         setError(reason instanceof Error ? reason.message : "无法读取球路");
       }
     });
     return () => abort.abort();
-  }, [roomPath, token, reload, stamp]);
+  }, [roomPath, token, reload, stamp, scope]);
 
   if (!data?.enabled) return error ? <div className="cf-alert">{error}
     <button onClick={() => { setError(""); refresh(n=>n+1); }}>重试球路</button></div> : null;
@@ -178,13 +162,13 @@ export function FlightReplay({ snapshot, frame, roomId, token, jump, locked, pla
   const editable = snapshot.role !== "viewer" && !locked;
   const anchor = data.anchors.find(a=>a.frame_index===index);
   const rev = frame ? data.anchor_revs[frame.frame_id] ?? 0 : 0;
-  const select = (s: Segment) => {
-    setOpen(true);
+  const select = (s: Segment, expand = true) => {
+    if (expand) { showVideo(); setOpen(true); }
     setEditing(false);
     if (!locked) {
       const mid = (s.start_ms+s.end_ms)/2;
       const target = s.samples.slice(0,-1).reduce((p,q)=> Math.abs(p.t_ms-mid) <= Math.abs(q.t_ms-mid) ? p : q);
-      jump(target,s.rally_id);
+      jump(target,s.rally_id,!expand);
     }
   };
   async function save(type: string, frame_id: string, base_rev: number, payload: object) {
@@ -204,12 +188,18 @@ export function FlightReplay({ snapshot, frame, roomId, token, jump, locked, pla
     }
   }
 
+  const info = frame && <FlightInfo data={data} snapshot={snapshot} frame={frame} current={current}
+    locate={!locked ? s=>select(s,open) : undefined}
+    add={editable && !playing && !editing ? ()=>{ showVideo(); setOpen(true); setEditing(true); } : undefined}/>;
   return <section className={"panel cv-flight"+(open ? " cf-open" : "")} aria-label="多视角球路">
+    {planMount && current && createPortal(
+      <FlightPlan scene={scene} shot={current} index={index} simulated={data.simulated}/>, planMount)}
     <div className="cf-line">
       <strong>多视角球路</strong>
       <span className="cf-sub">{data.simulated ? "模拟 · " : ""}单机位估算{data.segments.length ? " · "+data.segments.length+" 拍" : ""}</span>
       <button className="cf-toggle" aria-expanded={open} onClick={() => {
         if (!open) { showVideo(); setView("all"); }
+        else { showCourt(); setEditing(false); }
         setOpen(!open);
       }}>
         {open ? "返回俯视图" : "打开四视角"}
@@ -229,6 +219,7 @@ export function FlightReplay({ snapshot, frame, roomId, token, jump, locked, pla
         </button>;
       })}
     </div>}
+    {!open && info}
     {open && <>
       {overlay && highlight && candidate && snapshot.media && createPortal(
         <span className="cf-candidate" aria-label="二维球点候选" data-frame={index}
@@ -246,13 +237,9 @@ export function FlightReplay({ snapshot, frame, roomId, token, jump, locked, pla
       <div className="cf-foot">
         <div className="cf-row">
           <strong>{timecode(frame?.t_ms ?? 0)}</strong>
-          {current ? <span>第 {current.number} 拍 · {timecode(current.start_ms)} – {timecode(current.end_ms)}</span>
-            : <span>{data.segments.length ? locked ? "当前帧没有估算球路" : "点上方拍号定位球路" : "暂停后添加两个击球点"}</span>}
+          {info}
         </div>
-        {current && <p>{current.method === "image_fit"
-          ? "二维球点拟合 · "+current.inlier_count+"/"+current.evidence_count+" 点"
-          : "端点估算 · "+sources[data.anchors.find(a=>a.frame_id===current.frame_id)!.source]}
-          {" · 实线已飞过，虚线为后续估算"}</p>}
+        {current && <p>实线已飞过，虚线为后续估算</p>}
         {current && editable && <div className="cf-row cf-colors" aria-label="当前拍颜色">
           <span>第 {current.number} 拍改色</span>
           {Object.entries(colors).map(([name,color]) => <button key={name} aria-label={"球路改为"+name}

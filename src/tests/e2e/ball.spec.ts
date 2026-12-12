@@ -56,8 +56,12 @@ test('R10 真片正常上传、导入二维候选、缺帧断线和暂停修订'
   await expect(current(page)).toBeVisible();
   await seek(page,52,bundle);
   await expect(current(page)).toHaveText(/模型未检出/);
+  await expect(page.locator('.cf-status')).toContainText('本帧模型未检出');
+  await expect(page.locator('.cf-plan')).toHaveCount(0);
   await expect(overlay(page)).toHaveCount(0);
   await seek(page,53,bundle);
+  await expect(page.locator('.cf-plan')).toHaveAttribute('data-shot','1');
+  await expect(page.locator('.cf-status')).toContainText('端点估算 · 人工读片');
   await expect(overlay(page).locator('circle')).toHaveCount(1);
   await expect(overlay(page).locator('circle')).toHaveCSS('stroke','rgb(241, 191, 88)');
   await expect(overlay(page).locator('circle')).not.toHaveCSS('stroke-dasharray','none');
@@ -69,6 +73,9 @@ test('R10 真片正常上传、导入二维候选、缺帧断线和暂停修订'
   await b(page,'暂停').click();
   await seek(page,146,bundle);
   const candidate=bundle.results.find(r=>r.frame_id===146)!.track.ball_xy;
+  await expect(page.locator('.cf-status')).toContainText('估计落地后');
+  await expect(page.locator('.cf-status')).toContainText('本帧有二维模型候选');
+  await expect(page.locator('.cf-plan')).toHaveCount(0);
   const originalPicture=await decodedPicture(page);
   await expect(overlay(page).locator('circle')).toHaveAttribute('cx', String(candidate[0]));
   await page.locator('.video-picture').screenshot({path:info.outputPath('R10-model-frame-146.png')});
@@ -77,6 +84,7 @@ test('R10 真片正常上传、导入二维候选、缺帧断线和暂停修订'
   const box=(await pick.boundingBox())!;
   await pick.click({position:{x:1906/3840*box.width,y:1274/2160*box.height}});
   await expect(current(page)).toHaveAttribute('data-source','manual');
+  await expect(page.locator('.cf-status')).toContainText('本帧有人工二维球点');
   await expect(overlay(page).locator('circle')).toHaveCSS('stroke','rgb(245, 245, 238)');
   await expect(overlay(page).locator('circle')).toHaveCSS('stroke-dasharray','none');
   const x=Number(await overlay(page).locator('circle').getAttribute('cx'));
@@ -95,6 +103,7 @@ test('R10 真片正常上传、导入二维候选、缺帧断线和暂停修订'
   expect(await decodedPicture(page)).toBe(originalPicture);
   await page.locator('.video-picture').screenshot({path:info.outputPath('R10-corrected-frame-146.png')});
   await b(page,'标记当前帧不可见').click();
+  await expect(page.locator('.cf-status')).toContainText('本帧人工标记不可见');
   await expect(overlay(page)).toHaveCount(0);
   await seek(page,147,bundle);
   await expect(overlay(page).locator('polyline')).toHaveCount(0);

@@ -7,7 +7,27 @@
 1. 运行 [START.bat](../START.bat)，点首页「体验已分析示例」。需已准备好 [Rally 19 原片和已分析结果](../src/tests/vision/R19-REPLAY.md)。
 2. 在「多视角球路」点 **7**。录像会暂停在这一拍中间的展示帧 **00:06.307**。第 7 拍从 5.840 秒到 6.773 秒。点「网边」「正上方」或「反向斜视」看同一帧，再点「四视角」并排查看。
 3. 在「第 7 拍改色」点红色，播放或拖动时间轴。球与已飞过的路线使用本拍颜色，后续估计用虚线。上一拍和下一拍维持各自颜色。同一房间重新打开后保留设置，新开示例会创建独立房间。
-4. 「击球与落地」可回到设点帧。「返回俯视图」可继续查看球员站位、战术和热图。
+4. 「击球与落地」可回到设点帧。「返回俯视图」后点「观测」，查看同一帧的球路和球员站位。战术和热图各自保留原图层。
+
+## 多回合示例与俯视图
+
+打开「体验多回合复盘」。直接拖时间轴到 **00:07.008**，不用先开四视角。「观测」图中亮色球点和实线表示当前球与已经飞过的估算路线，浅色虚线表示本拍剩余部分。四视角的正上方是横场，主俯视图是竖场，近端在下。两个视图取同一帧、同一拍、同一个球点。只切换视角不跳时间。按拍号会暂停到拍中，改色只对该拍有效。
+
+首页新开的 BD12 四回合研究合片共 1007 帧，无有效米制标定。下表统计取自本轮两次独立新建房间的接口结果。区间包含两端，共用击球帧只计一次。
+
+|界面回合与后场原片|可绘段数变化|合片可回看时段|有估算球路的帧|未连线的尾段|
+|---|---:|---|---:|---|
+|1 · [R1](../src/tests/vision/FLIGHT-R1.md)|0 → 2|02.035–02.970 秒|29/132|末拍出画，落地不可见|
+|2 · [R10](../src/apps/server/rally10-flight.json)|4 → 4|06.173–09.143 秒|90/174|估计落地后不延长|
+|3 · [R12](../src/tests/vision/FLIGHT-R12.md)|0 → 9|11.547–19.288 秒|233/321|末拍碰网后受遮挡，未确认落点|
+|4 · [R19](../src/tests/vision/FLIGHT-R19.md)|12 → 12|22.525–32.668 秒|305/380|估计落地后不延长|
+
+合片从 16 段、395 帧增至 27 段、657 帧，约占合片的 65.2%。全部是端点估算。原片开拍前、落地后和证据不足的时间计入分母。补录端点来自 Codex 逐帧读片，尚无独立真人复核。这个比例不能用于评价模型检出率。独立 R19 已分析示例的拟合结果另列于下文。
+
+- 00:07.008 与 00:07.842 分别是界面第 211、236 帧，后场 R10 零基 78、103，两者都在第 2 拍 6.908–8.043 秒内。两个时刻分别暂停切换视角，球不跳帧，后一帧的实线更长。
+- 00:14.717 是界面第 442 帧，对应后场 R12 零基 135。依据源帧 125 至 164 的两次击球，现可回看第 4 拍 14.383–15.683 秒。
+- 「定位有效拍」跳到当前回合下一段，末段结束后可跳回末段。画面没有估算依据时，两处都清空上一拍。查看回合时段、缺端点、未标定、人工标记不可见或模型未检出等提示。暂停后可点「补球点」。空中二维球点不直接当作场地坐标。
+- 旧房间保留原有修订、颜色和撤销记录。升级服务端后重开房间即可读取新增示例端点。旧合片若缺源 PTS 或时间基，跳过无法复核的二维候选。分段索引异常时暂停连线。新增 R1、R12 读片表仅供核验过的多回合示例使用。
 
 ## 使用自己的录像
 
@@ -31,26 +51,17 @@ python -m src.tests.vision.run_wfbar_ball --video src/tests/vision/local-data/dr
 
 ## 接线与降级
 
-[FlightReplay](../src/packages/flight/FlightReplay.tsx) 在工作台的录像面板与球场面板之间挂载。画布由[投影模块](../src/packages/flight/projection.ts)绘制，不依赖 WebGL。切换视角与改色均不调用 seek。
-
-```tsx
-import { FlightReplay } from "../../packages/flight/FlightReplay";
-
-{media && <FlightReplay key={media.id} snapshot={snapshot} frame={activeFrame}
-  roomId={credentials.room_id} token={token} locked={locked} playing={replay.playing}
-  courtActive={mobile==="court"} showVideo={() => setMobile("video")} overlay={pictureReady && !player?.seeking ? shotOverlay : null}
-  jump={(f, id) => { setMobile("video"); setRallyId(id ?? ""); video.current?.pause(); seek(f.t_ms, f.frame_index); }} />}
-```
+[FlightReplay](../src/packages/flight/FlightReplay.tsx) 以原始展示帧序确定拍段和进度。四个画布通过[投影模块](../src/packages/flight/projection.ts)绘制，同一份场景通过 [FlightPlan](../src/packages/flight/FlightInfo.tsx) 直接挂在工作台的观测图层。图层不截获指针事件。切换视角或改色不触发 seek。
 
 服务端设置 `FLIGHT_ENABLED=false` 后重启即可关闭虚拟机位和对应写命令。`BALL_TRACK_ENABLED=false` 关闭离线模型球点，人工设点仍可用。原片权限、房间令牌与命令版本沿用[现有约定](CONTRACTS.md)。
 
 ## 回归
 
 ```powershell
-python -m unittest src.tests.test_flight src.tests.test_flight_geometry -v
+python -m unittest src.tests.test_flight src.tests.test_flight_geometry src.tests.test_flight_coverage -v
 node --experimental-strip-types --test src/tests/flight/projection.test.mjs
 $env:COURTVISION_CHROMIUM_PATH='C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe'
-npm.cmd run test:e2e -- flight.spec.ts
+npm.cmd run test:e2e -- flight.spec.ts flight-court.spec.ts ball.spec.ts
 ```
 
 浏览器测试使用本地研究素材，缺片将明确跳过。Rally 12 后场直接上传验证通用路径，没有预置球路、模型或标定。测试以阅片估计，在零基帧 40、63、87 使用界面选择三个点，形成两拍，并在刷新后跳回第一拍。几何单测中的针孔相机与已知曲线是模拟输入。

@@ -75,7 +75,9 @@ class Correction(Input):
 def has_example(record):
     provenance = record["provenance"]
     return (provenance.get("sha256") == R10_SHA
-            or any(s["sha256"] == R10_SHA for s in provenance.get("segments", []))) and R10_BUNDLE.is_file()
+            or any(s.get("sha256") == R10_SHA and s.get("original_pts") and s.get("time_base")
+                   and s.get("start_index") is not None and s.get("count")
+                   for s in provenance.get("segments", []))) and R10_BUNDLE.is_file()
 
 
 def stale():
@@ -102,12 +104,13 @@ def locate(store, record, frames, source):
         start, pts = 0, [f["pts"] for f in frames]
         base = [frames[0]["time_base_num"], frames[0]["time_base_den"]]
     else:
-        matches = [s for s in provenance.get("segments", []) if s["sha256"] == source.sha256]
+        matches = [s for s in provenance.get("segments", []) if s.get("sha256") == source.sha256]
         if len(matches) != 1:
             raise invalid("球路素材哈希与当前录像或其唯一原片片段不匹配")
         segment = matches[0]
-        start, pts, base = segment["start_index"], segment["original_pts"], segment["time_base"]
-        if len(pts) != segment["count"] or start < 0 or start + len(pts) > len(frames):
+        start, pts, base = segment.get("start_index"), segment.get("original_pts"), segment.get("time_base")
+        if (type(start) is not int or not isinstance(pts, list) or len(pts) != segment.get("count")
+                or start < 0 or start + len(pts) > len(frames)):
             raise invalid("房间原片分段索引不完整")
     if [source.time_base_num, source.time_base_den] != base or source.pts != pts:
         raise invalid("原片的完整展示帧 PTS 或时间基不匹配")

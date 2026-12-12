@@ -1,0 +1,9 @@
+{
+  "sha256": "52e45b704dc32cb049b879673087e7935e4b4172b43e06f734684de250f0e118",
+  "end_note": "末拍飞出画面，未见落地",
+  "anchors": [
+    {"frame_index": 61, "point": [0.537, 0.644, 0.2], "pixel": [1963, 564], "kind": "hit"},
+    {"frame_index": 79, "point": [0.699, 0.355, 0.253], "pixel": [2250, 690], "kind": "hit"},
+    {"frame_index": 89, "point": [0.399, 0.62, 0.325], "pixel": [1789, 422], "kind": "hit"}
+  ]
+}
