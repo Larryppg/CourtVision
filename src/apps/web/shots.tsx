@@ -26,8 +26,8 @@ function MyAdjustment({action,save}:{action?:ShotAction;save:(text:string)=>Prom
     <button disabled={pending || !text.trim() || text.trim()===action?.text}>保存我的调整</button>
   </form>;
 }
-export function Shots({snapshot,frame,roomPath,token,stream,offset,locked,playing,pin,overlay,frames,trackingRevision,pause,jump,jumpFreely,saveBranch,selectedRallyId,onSelectRally,markRequest}:{
-  selectedRallyId:string; onSelectRally:(id:string)=>void; markRequest:number;
+export function Shots({snapshot,frame,roomPath,token,stream,offset,locked,playing,pin,overlay,frames,trackingRevision,pause,jump,jumpFreely,saveBranch,selectedRallyId,onSelectRally,markRequest,markHint}:{
+  selectedRallyId:string; onSelectRally:(id:string)=>void; markRequest:number; markHint?:{index:number;hitter:string|null};
   playing:boolean;
   snapshot:Snapshot; frame:Frame|undefined;roomPath:string;token:string;stream:string;offset:number;locked:boolean;
   pause:()=>void;jump:(s:Pick<Shot,"t_ms"|"frame_index">)=>void; saveBranch:(b:Branch)=>Promise<boolean>;
@@ -123,7 +123,7 @@ export function Shots({snapshot,frame,roomPath,token,stream,offset,locked,playin
   function focus(s:Shot){
     onSelectRally(s.rally_id);setDraft(null);setPicking(false);setSelected(s.id);setError("");setStatus("");invalidate();if(!locked)jump(s);
   }
-  function mark() {
+  function mark(hitter:string|null=null) {
     if(!frame || !editable || locked || busy || draft)return;
     jump(frame);
     if(!activeRally)return;
@@ -131,17 +131,17 @@ export function Shots({snapshot,frame,roomPath,token,stream,offset,locked,playin
     const old=book.shots.find(s=>s.frame_id===frame.frame_id && s.rally_id===activeRally.id);
     setExplicitTeam(!!old?.hitting_team && !old.hitter_confirmed);
     if(old){setSelected(old.id);if(canEditShot(old))setDraft({...old,zones:{...old.zones}});else{setDraft(null);setStatus("此帧已有其他队友的击球记录");}}
-    else setDraft(newDraft(frame,activeRally));
+    else setDraft({...newDraft(frame,activeRally),hitter_id:hitter});
   }
   const lastMark=useRef(markRequest);
   const quickMark=useEffectEvent(()=>{
-    mark();
+    mark(markHint?.hitter);
     requestAnimationFrame(()=>document.querySelector(".shot-editor, #shot-review .shot-owner, #shot-review .shot-guide")?.scrollIntoView({block:"start"}));
   });
   useEffect(()=>{
-    if(markRequest===lastMark.current)return;
+    if(markRequest===lastMark.current || (markHint && frame?.frame_index!==markHint.index))return;
     lastMark.current=markRequest;quickMark();
-  },[markRequest]);
+  },[markRequest,markHint,frame?.frame_index]);
   function edit(s:Shot){
     onSelectRally(s.rally_id);setSelected(s.id);if(!locked)jump(s);
     setExplicitTeam(!!s.hitting_team&&!s.hitter_confirmed);setDraft({...s,zones:{...s.zones}});
@@ -252,7 +252,7 @@ export function Shots({snapshot,frame,roomPath,token,stream,offset,locked,playin
         }}/><button className="shot-ball-cancel" onClick={()=>setPicking(false)}>取消点选</button></>}
     </>,overlay)}
     <div className="panel-heading"><h2 id="shot-heading">逐拍复盘</h2>
-      {editable && <button className="primary" disabled={!activeRally||!frame||locked||busy||!!draft} onClick={mark}>标记当前帧为击球</button>}</div>
+      {editable && <button className="primary" disabled={!activeRally||!frame||locked||busy||!!draft} onClick={()=>mark()}>标记当前帧为击球</button>}</div>
     <div className="shot-content">
       {touching.length>1 && !draft && <label className="shot-owner">当前帧位于重叠回合，请确认归属
         <select aria-label="当前帧所属回合" value={activeRally?.id ?? ""} onChange={e=>onSelectRally(e.target.value)}>
@@ -260,7 +260,7 @@ export function Shots({snapshot,frame,roomPath,token,stream,offset,locked,playin
           {touching.map(r=><option key={r.id} value={r.id}>回合 {rallyNumber(r.id)} · {timecode(r.start_ms)} – {timecode(r.end_ms)}</option>)}
         </select>
       </label>}
-      {media && <BallTrack key={media.id} path={roomPath+"/ball-track"} token={token} role={snapshot.role} locked={locked}
+      {media && <BallTrack clean={snapshot.provenance?.clean_analysis} key={media.id} path={roomPath+"/ball-track"} token={token} role={snapshot.role} locked={locked}
         playing={playing} shotPicking={picking} frame={frame} frames={frames} media={media} rallies={rallies} overlay={overlay}
         manualFrames={manualFrames} jump={jump} revision={snapshot.ball_track_revision ?? 0}/>}
       {!touching.length && <p className="muted shot-guide">当前帧未归入回合。<a href="#rally-tools">设置回合范围</a>后可标拍。</p>}

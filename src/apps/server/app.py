@@ -22,6 +22,7 @@ from src.apps.server.example import open_rally19, recovered_seed
 from src.apps.server.example_status import example_status
 from src.apps.server.invite_qr import lan_qr
 from src.apps.server.jobs import DEFAULT_MODEL_PATH, InferenceJobs
+from src.apps.server.video_analysis import LocalAnalysis, register_analysis
 from src.apps.server.tracking_review import reviewed_job
 from src.apps.server.shots import read_shots, similar_shots
 from src.apps.server.reporting import branch_rally, in_interval, near_team_for, report_annotations, scoped_shots, selected_pair
@@ -127,6 +128,9 @@ class Publish(RevisionBase):
 
 
 class JobRequest(Input):
+    orientation: Literal["rear", "court", "near", "left", "right", "net"] = "rear"
+    divider: float = Field(default=.5, gt=0, lt=1)
+    net: tuple[tuple[float, float], tuple[float, float]] | None = None
     interval_ms: StrictInt = Field(default=0, ge=0, le=2000)
     start_ms: StrictInt = Field(default=0, ge=0)
     end_ms: StrictInt | None = Field(default=None, ge=0)
@@ -146,7 +150,10 @@ def create_app(data_dir=None):
     features = {**FEATURES, "vision": Path(model).is_file() if enabled is None else enabled.lower() in {"true", "1"}}
     features["ball_track"] = os.getenv("BALL_TRACK_ENABLED", "true").lower() in {"true", "1"}
     features["flight"] = os.getenv("FLIGHT_ENABLED", "true").lower() in {"true", "1"}
+    clean = os.getenv("CLEAN_ANALYSIS", "false").lower() in {"true","1"}
+    features["clean_analysis"] = clean
     jobs = InferenceJobs(store, features["vision"], model)
+    analysis = LocalAnalysis(store, features)
 
     def wake_room(room_id):
         for listener in listeners.get(room_id, ()):
@@ -163,6 +170,7 @@ def create_app(data_dir=None):
             store.notify = None
             tickets.clear()
             await run_in_threadpool(jobs.close)
+            await run_in_threadpool(analysis.close)
 
     api = FastAPI(title="CourtVision", version="0.1.0", lifespan=lifespan)
 
@@ -182,6 +190,10 @@ def create_app(data_dir=None):
 
     @api.middleware("http")
     async def limit_upload(request: Request, call_next):
+        if clean and request.method == "POST" and (
+                request.url.path.startswith("/api/v1/examples/") or
+                request.url.path.rstrip("/").endswith(("/ball-track", "/ball-track/example"))):
+            return JSONResponse(Fault(403, "FORBIDDEN", "纯原片模式禁用示例及预计算包").data, status_code=403)
         if request.method == "POST" and request.url.path.endswith(("/media", "/ball-track")):
             maximum = 32 * 1024**2 if request.url.path.endswith("/ball-track") else MAX_BYTES + 1024 * 1024
             length = request.headers.get("content-length", "")
@@ -198,7 +210,11 @@ def create_app(data_dir=None):
 
     def lookup(db, authorization, **key):
         state = store.state(db, **key)
+        if clean and state["media"] and not state["media"].get("clean_analysis"):
+            raise Fault(403, "FORBIDDEN", "纯原片模式请新建比赛并导入原片")
         return state, store.member(db, bearer(authorization), state["room_id"])
+
+    register_analysis(api, analysis, lookup)
 
     @api.get("/api/v1/health")
     def health():
@@ -206,6 +222,9 @@ def create_app(data_dir=None):
 
     @api.get("/api/v1/examples/status")
     def available_examples():
+        if clean:
+            return {k: dict(ready=False, missing=[], error="纯原片模式已禁用示例")
+                    for k in ("doubles-review", "rally-19")}
         return example_status()
 
     @api.post("/api/v1/examples/rally-19", status_code=201)
@@ -283,6 +302,8 @@ def create_app(data_dir=None):
                     host(member)
                     if state["media"]:
                         raise Fault(409, "STALE_REV", "比赛已有参考视频")
+                    record["clean_analysis"] = clean
+                    record["provenance"]["clean_analysis"] = clean
                     state["media"] = record
                     db.execute("INSERT INTO media VALUES (?, ?)", (media_id, state["room_id"]))
                     store.save(db, state)
@@ -430,6 +451,8 @@ def create_app(data_dir=None):
     def put_ball_track(room_id: str, body: ball_track.ImportRequest, authorization: Auth = None):
         with store.connection(write=True, room_changed=room_id) as db:
             state, member = ball_access(db, room_id, authorization, edit=True)
+            if state["media"].get("clean_analysis"):
+                raise forbidden("纯原片房间不接受外部候选包")
             host(member)
             frames = read_frames(store, state["media"])
             ball_track.import_bundle(store, db, state, member["actor_id"], body, frames)
@@ -690,7 +713,8 @@ def create_app(data_dir=None):
                             or job["status"] != "SUCCEEDED"
                             or job["calibration_id"] not in {None, calibration_id}):
                         raise invalid("候选任务不属于当前素材或已经失效")
-                    output = recovered_seed(output, state)
+                    if not state["media"].get("clean_analysis"):
+                        output = recovered_seed(output, state)
                     candidate = next((c for c in output["candidates"]
                                       if c["id"] == point.candidate_id and c["frame_id"] == body.frame_id), None)
                     if not candidate or not candidate["foot_px"]:
@@ -847,7 +871,12 @@ def create_app(data_dir=None):
         require_time(end, media)
         if not 0 <= end - body.start_ms <= 60000:
             raise invalid("单次离线任务最多分析 60 秒")
-        return jobs.queue(state, dict(start_ms=body.start_ms, end_ms=end, interval_ms=body.interval_ms))
+        if body.orientation == "net" and (not body.net or body.net[0] == body.net[1]
+                or any(not 0 <= n <= 1 for p in body.net for n in p)):
+            raise invalid("需提供画面内两个不同的球网落地点")
+        return jobs.queue(state, dict(start_ms=body.start_ms, end_ms=end, interval_ms=body.interval_ms,
+            orientation=body.orientation, divider=body.divider, net=body.net if body.orientation=="net" else None,
+            lines=state.get("line_analysis", {}) if body.orientation=="court" else {}))
 
     @api.get("/api/v1/matches/{match_id}/jobs/latest")
     def latest_job(match_id: str, authorization: Auth = None):

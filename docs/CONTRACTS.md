@@ -77,3 +77,11 @@ Command/Event 增量支持 `flight.anchor` 和 `flight.color`。两者的 resour
 ### 球路只读诊断
 
 `courtvision.flight.v1` 兼容新增可选字段。顶层 `model_enabled` 表示是否开启二维球路功能，`pixel_ranges` 每项为 [首帧序,末帧序,状态]，零基闭区间。model、manual、invisible、manual_hidden、missing 依次为直接模型候选、人工球点、模型未检出、人工标不可见、离线缺帧。未覆盖帧没有可用记录。段内 `fit_status` 可为 image_fit、no_calibration、camera_unavailable、no_pixels、insufficient_fit。最后一个阅片端点可带 `end_note` 说明断线原因。只有当前帧处于有效段时才绘制球点。端点样本与候选记录分别解释。
+
+### GEN-1 普通原片与本地分析
+
+- /health 的 features.clean_analysis 是服务端隔离开关，媒体 provenance.clean_analysis 是导入时写入的隔离标志。该模式禁止访问既有非隔离素材房间、创建示例与导入预计算包。房间快照对有媒体权限者返回 line_revision、contact_revision 和原有 ball_track_revision。
+- 同一 /api/v1/rooms/{room_id}/analysis/{court|shuttle} 支持 GET 状态及 POST 创建。只限有媒体权限的主控创建和 POST /cancel，取消体为 {id}。区间 start_ms、end_ms 为原片展示时间的闭区间，单次最长 60 秒。任务带 id、status、done、total、elapsed_ms 和 error，进度只计实际处理的展示帧。单线程执行，最多三个活动或等待任务，每房间每种同时一个。结果在提交后生效，失败或取消保留旧结果。运行中队列不跨重启。
+- court 创建带 rev，首版为 0。可选 correction 含 frame_id 与 4–12 组 pixel、court 对应点。像素为旋正后原图坐标，场地横向从左到右、纵向从近到远，均归一化到 [0,1]。ranges 含闭区间 frame_index / end_index、起点 pts / t_ms、reference_frame、状态、原因、coverage、visible_lines、inferred_lines 及像素到示意场地的 H。local_only 禁止用来分队。所有结果均未验证，不写 Calibration。新任务替换当前显示区间，保留人工点选历史。
+- shuttle 仅在 vision 与 ball_track 打开、权重和运行环境就绪时可创建。外部包仍要求零旋转。本机结果需原片摘要、全表 PTS、旋转与展示尺寸相符。相同来源、同一算法的本地已算窗口按帧合并，人工修订独立。GET 返回 track_id 与 candidates，含证据、可能击球者、帧号、原始像素和采用像素。具备媒体权限的主控与编辑可 POST /analysis/shuttle/review，提交 track_id、frame_id、target_frame_id、hitter_id、rev、state（accepted 或 rejected），按版本追加，不跨回合。确认只生成复核记录，标拍需另存。
+- POST /api/v1/matches/{match_id}/jobs 可选 orientation，默认 rear 保留旧调用行为。court 采用该次任务开始时的场线版本，near / left / right 分别以画面下 / 左 / 右侧为 A 队，divider 是归一化分隔位置。net 需要 net 字段的两个归一化网柱脚，交换顺序可反转。返回的候选、临时分组、人工修订和发布站位相互区分。

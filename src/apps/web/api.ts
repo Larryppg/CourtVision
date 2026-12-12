@@ -50,8 +50,10 @@ export interface Observation {
 }
 export interface Snapshot {
   ball_track_revision?: number;
+  contact_revision?: number;
+  line_revision?: number;
   rally_sides?:Record<string,{near_team:string;rev:number}>;
-  provenance?: { example_id?: string } | null;
+  provenance?: { example_id?: string; clean_analysis?: boolean } | null;
   match: { id: string; name: string; players: Player[] };
   role: Role; actor_id: string;
   room: { seq: number; playback: Playback; revision: Revision | null; branches: Branch[]; annotations: Annotation[] };

@@ -138,12 +138,21 @@ class InferenceJobs:
             if not selected:
                 change("FAILED", error="所选区间没有展示帧")
                 return
-            tracker = DoublesTracking(players)
+            direction = settings.get("orientation", "rear")
+            recovery = direction == "rear"
+            if direction == "rear":
+                tracker = DoublesTracking(players)
+            else:
+                from src.plugins.vision.oriented import OrientedTracking, rear_camera
+                recovery = direction == "court" and rear_camera(settings["lines"].get("ranges", []))
+                tracker = OrientedTracking(players, direction, settings["divider"], media["width_px"],
+                    media["height_px"], settings["lines"].get("ranges", []), settings["net"])
+                tracker.result["line_revision"] = settings["lines"].get("rev")
             candidates = []
             last_update = started
             for frame, raw, appearance, selected_boxes in provider.analyze_tracking_frames(
                     path=path, media=media, frames=selected,
-                    config={**settings, "appearance": True, "recover_detections": True},
+                    config={**settings, "appearance": True, "recover_detections": recovery},
                     cancelled=flag.is_set):
                 candidates.extend(check("Observation", item) for item in raw)
                 tracker.advance_detections(frame, raw, selected_boxes, appearance)

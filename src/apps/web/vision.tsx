@@ -1,12 +1,13 @@
 import { useEffect, useMemo, useState } from "react";
 import { trackingColors } from "./playerColors";
+import { createPortal } from "react-dom";
 import { request, timecode, type Calibration, type Sample, type Frame, type Media, type Observation, type Player, type Point } from "./api";
 
 type Status = "QUEUED" | "RUNNING" | "SUCCEEDED" | "FAILED" | "CANCELED" | "STALE";
 interface Job {
   id: string; status: Status; model_version: string; progress: number | null; error: string | null;
 }
-interface Readiness { enabled: boolean; ready: boolean; model_version: string; message: string }
+interface Readiness { enabled: boolean; ready: boolean; model_version: string; message: string; ball?:boolean }
 export interface VisionCandidate extends Observation {
   bbox: [number, number, number, number] | null;
   score: number | null; model_version: string | null; jobId?: string;
@@ -18,7 +19,7 @@ interface Assignment {
 interface TrackedFrame extends Frame { players: Assignment[] }
 interface JobState {
   job: Job; candidates: VisionCandidate[]; diagnostics: {elapsed_ms?: number} | null;
-  tracking?: { initial_frame_id: string | null; frames: TrackedFrame[]; review_rev?: number };
+  tracking?: { initial_frame_id: string | null; frames: TrackedFrame[]; review_rev?: number; binding_method?:string; line_revision?:number };
 }
 const statusLabels: Record<Status, string> = { QUEUED: "排队中", RUNNING: "正在跟踪", SUCCEEDED: "跟踪完成", FAILED: "跟踪失败", CANCELED: "已取消", STALE: "结果已过期" };
 const states: Record<string, string> = {observed: "可见", ambiguous: "身份待确认", lost: "漏检 / 遮挡", missing: "已标记不可见", uninitialized: "等待四人绑定", interpolated: "插值估计"};
@@ -35,8 +36,8 @@ export function useVision(matchId: string | undefined, media: Media | null | und
   useEffect(() => {
     if (!media || example) return;
     const ctl = new AbortController();
-    request<{vision: Readiness}>("/health", {signal:ctl.signal})
-      .then((data) => {if (!ctl.signal.aborted) setReadiness(data.vision);})
+    request<{vision: Readiness;features:{ball_track:boolean}}>("/health", {signal:ctl.signal})
+      .then((data) => {if (!ctl.signal.aborted) setReadiness({...data.vision,ball:data.features.ball_track});})
       .catch((e) => {if (!ctl.signal.aborted) setNotice(e.message);});
     return () => ctl.abort();
   }, [media?.id, example]);
@@ -65,11 +66,12 @@ export function useVision(matchId: string | undefined, media: Media | null | und
     void poll();
     return () => {ctl.abort(); clearTimeout(timeout);};
   }, [job?.id, pending, token]);
-  async function start(startMs: number, endMs: number) {
+  async function start(startMs: number, endMs: number, orientation:string, divider:number, net:Point[]) {
     if (!media || !base) return;
     setBusy(true); setNotice("");
     try {
-      const result = await request<Job>(base, {method:"POST", token, body:{interval_ms:0, start_ms:startMs, end_ms:endMs}});
+      const result = await request<Job>(base, {method:"POST", token, body:{interval_ms:0, start_ms:startMs, end_ms:endMs,
+        orientation,divider,net:orientation==="net"?net:undefined}});
       setScan({job:result, candidates:[], diagnostics:null});
     } catch(e) {setNotice(e instanceof Error ? e.message : "无法启动跟踪");}
     finally {setBusy(false);}
@@ -181,11 +183,21 @@ export function TrackingOverlay({vision:v, frame, players, media, trails}: {visi
   </div>;
 }
 
-export function VisionReview({vision:v, frame, media, players, host, seek, onSelect, onReview, onCorrect}: {
+export function VisionReview({vision:v, frame, media, players, host, seek, onSelect, onReview, onCorrect,clean,lines,overlay,showVideo}: {
+  showVideo:()=>void;
+  clean:boolean; lines:number; overlay:HTMLDivElement|null;
   vision: Vision; frame?: Frame; media: Media; players: Player[]; host:boolean;
   seek:(frame:TrackedFrame)=>void; onSelect:(candidate:VisionCandidate)=>void; onReview:(open:boolean)=>void; onCorrect:()=>void;
 }) {
   const [range, setRange] = useState({start:0,end:Math.min(60000, media.duration_ms)});
+  const [view,setView]=useState("");
+  const [divider,setDivider]=useState(50);
+  const [net,setNet]=useState<Point[]>([]);
+  const [picking,setPicking]=useState("");
+  const mode=view || (lines || clean ? "court":"rear");
+  const directionOK=mode==="court" ? !!lines : mode==="net" ? net.length===2 : true;
+  useEffect(()=>{setPicking("");},[frame?.frame_id]);
+  const method=v.scan?.tracking?.binding_method;
   if (!v.example && !v.readiness?.enabled && !v.notice) return null;
   const job = v.scan?.job;
   const at = frame ? v.positions.get(frame.frame_id) : undefined;
@@ -198,14 +210,43 @@ export function VisionReview({vision:v, frame, media, players, host, seek, onSel
     return i === 0 || !hasGap(v.frames[i-1]);
   });
   const next = gapStarts.find(f => f.frame_index > (frame?.frame_index ?? -1)) ?? gapStarts[0];
-  return <section className="panel detail" aria-label="四人自动跟踪"><h2>四人自动跟踪</h2><div className="detail-body">
+  return <section className="panel detail" id="tracking-tools" aria-label="四人自动跟踪"><h2>四人自动跟踪</h2><div className="detail-body">
     {v.example ? <p>Rally 19 已分析示例 · 纠错仅保存到本次副本。</p> : <p>{v.readiness?.ready ? "模型就绪" : "模型未就绪"} · {v.readiness?.model_version} {v.readiness?.ready ? "" : v.readiness?.message}</p>}
-    {host && media.duration_ms > 60000 && <div className="field-pair"><label>扫描开始 (ms)<input type="number" min="0" max={media.duration_ms} value={range.start} onChange={e => setRange({...range,start:Number(e.target.value)})}/></label><label>扫描结束 (ms)，最长 60 秒<input type="number" min="1" max={media.duration_ms} value={range.end} onChange={e => setRange({...range,end:Number(e.target.value)})}/></label></div>}
-    {host && !v.example && <div className="actions"><button className="primary" disabled={!v.readiness?.ready || v.busy || v.pending || range.start < 0 || range.end > media.duration_ms || range.end <= range.start || range.end - range.start > 60000} onClick={() => void v.start(range.start,range.end)}>开始自动跟踪</button>{v.pending && <button disabled={v.busy} onClick={() => void v.cancel()}>取消跟踪</button>}</div>}
+    {host && !v.example && <div className="field-pair"><label>扫描开始 (ms)<input type="number" min="0" max={media.duration_ms} value={range.start} onChange={e => setRange({...range,start:Number(e.target.value)})}/></label><label>扫描结束 (ms)，最长 60 秒<input type="number" min="1" max={media.duration_ms} value={range.end} onChange={e => setRange({...range,end:Number(e.target.value)})}/></label></div>}
+    {host && !v.example && <>
+      <label>分队依据<select value={mode} onChange={e=>{setView(e.target.value);setPicking("");}} disabled={v.pending}>
+        <option value="court">按场线分队 · A 队近端</option>
+        <option value="rear">后场全景 · 按前后距离</option>
+        <option value="net">斜拍 · 点选网柱脚</option>
+        <option value="left">侧拍 · A 队在左</option>
+        <option value="right">侧拍 · A 队在右</option>
+        <option value="near">低位 · A 队在下</option>
+      </select></label>
+      {mode==="court" && <small>{lines ? "只在有场线的帧按脚点分队。请核对方向及名单。":"请先分析场线，或选择机位方向。"}</small>}
+      {["left","right","near"].includes(mode) && <label>分隔线距{mode==="near"?"上":"左"}边 {divider}%
+        <input type="range" min={1} max={99} value={divider} onChange={e=>setDivider(+e.target.value)}/></label>}
+      {mode==="net" && <>
+        <small>固定镜头下，暂停后从远到近点两侧网柱与地面的交点。面向远端时左侧为 A 队。若分反请交换顺序。镜头移动后请分段重选。</small>
+        <div className="actions"><button disabled={!frame || !overlay || v.pending} onClick={()=>{
+          if(picking)setPicking("");else if(frame){showVideo();setNet([]);setPicking(frame.frame_id);document.getElementById("replay")?.scrollIntoView();}
+        }}>{picking?"退出选点":"点选两根网柱"}</button>
+        <span>已选 {net.length} / 2</span>
+        {net.length===2 && <button onClick={()=>setNet([net[1],net[0]])}>交换顺序</button>}</div>
+        {overlay && picking && picking===frame?.frame_id && createPortal(<div className="court-lines-pick" onPointerDown={e=>e.stopPropagation()}
+          onClick={e=>{const box=e.currentTarget.getBoundingClientRect();
+            const point:Point=[(e.clientX-box.left)/box.width,(e.clientY-box.top)/box.height];
+            if(net.length===1)setPicking("");setNet([...net,point]);}}>
+          <span>点选第 {net.length+1} 根网柱脚</span>
+          {net.map(([x,y],i)=><b key={i} style={{left:x*100+"%",top:y*100+"%"}}>{i+1}</b>)}
+        </div>,overlay)}
+      </>}
+      <div className="actions"><button className="primary" disabled={!directionOK || !v.readiness?.ready || v.busy || v.pending || range.start < 0 || range.end > media.duration_ms || range.end <= range.start || range.end - range.start > 60000} onClick={() => void v.start(range.start,range.end,mode,divider/100,net)}>开始自动跟踪</button>{v.pending && <button disabled={v.busy} onClick={() => void v.cancel()}>取消跟踪</button>}</div>
+    </>}
     {job && <p role="status" data-testid="tracking-status">{statusLabels[job.status]}{job.progress == null ? "" : ` · ${Math.round(job.progress*100)}%`}{v.scan?.diagnostics?.elapsed_ms != null ? ` · ${(v.scan.diagnostics.elapsed_ms/1000).toFixed(1)} 秒` : ""}</p>}
     {(v.notice || job?.error) && <p className="error" role="alert">{v.notice || job?.error}</p>}
     {v.frames.length > 0 && <>
-      <p className="muted">首次四人清晰同框时，按近端两人、远端两人各自从左到右绑定名单编号。录像和俯视图显示当前连续轨迹，最多回看 2 秒。{v.scan?.tracking?.review_rev ? `当前采用像素纠错 v${v.scan.tracking.review_rev}。` : ""}</p>
+      <p className="muted">{!method || method.startsWith("near_pair") ? "近远两队各自从左到右暂编。" : "逐队暂编，侧拍按上下，斜拍沿网柱点选顺序，其余按左右。"}四人均有位置 {v.frames.length-uncertain.length} / {v.frames.length} 帧，待核对 {gapStarts.length} 段。{v.scan?.tracking?.review_rev ? `当前采用像素纠错 v${v.scan.tracking.review_rev}。` : ""}</p>
+      {method==="court" && lines!==v.scan?.tracking?.line_revision && <p role="alert">场线已变更，请重新跟踪后再核对身份。</p>}
       <ul className="tracking-roster">{players.map((player,i) => {
         const p = current?.players.find(p => p.player_id === player.id);
         return <li key={player.id} data-testid="tracking-player" data-player-id={player.id} data-state={p?.state ?? "unanalyzed"}><b style={{color:trackingColors[i]}}>{i+1} {player.name}</b> {p ? states[p.state] ?? p.state : "此帧无分析"}{p?.correction_id ? ` · ${provenance(p,v)}` : ""}</li>;

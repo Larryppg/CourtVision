@@ -85,7 +85,7 @@ def _evidence(store, db, state, frames, clips, enabled, warnings):
                     states[index] = "manual_hidden" if row["source"] == "manual" else row["state"]
         # Optional precomputed detections on the verified R19 source. Never
         # replace the room's imported model or its invisible/manual decisions.
-        if (not track and R19_BUNDLE.is_file()
+        if (not record.get("clean_analysis") and not track and R19_BUNDLE.is_file()
                 and any(c.get("sha256") == VIDEO_SHA for c in clips)):
             try:
                 data = ball_track.Bundle.model_validate_json(R19_BUNDLE.read_bytes())
@@ -162,7 +162,7 @@ def _shot_anchor(state, annotation, stances):
 
 
 def _anchors(state, frames, clips, warnings):
-    by_index = _load_seeds(state["media"], clips, warnings)
+    by_index = {} if state["media"].get("clean_analysis") else _load_seeds(state["media"], clips, warnings)
     stances = _stance_index(state)
     # Unknown contacts stop a sequence. Do not bridge over an unresolved shot.
     for a in state["annotations"].values():
@@ -216,10 +216,20 @@ def read_flight(store, db, state, ball_enabled):
                for r in state["rallies"]):
             warnings.append("球路经过不同或重叠的回合，已断开。")
             continue
+        span = frames[a["frame_index"]:b["frame_index"]+1]
+        if ball_enabled and (state.get("ball_track") or {}).get("local"):
+            # Keep independent manual-only estimates outside the processed window.
+            runs = [(lo,hi,status) for lo,hi,status in pixel_ranges
+                    if lo<=b["frame_index"] and hi>=a["frame_index"]]
+            if any(s!="missing" for _,_,s in runs) and (
+                    any(s in ("invisible","manual_hidden","missing") for _,_,s in runs)
+                    or any((v["pts"]-u["pts"])*u["time_base_num"]*10 > u["time_base_den"]
+                           for u,v in zip(span,span[1:]))):
+                warnings.append("该拍有不可见球点、未分析帧或长时间间隔，已断开。")
+                continue
         calibration = next((c for c in reversed(state["calibrations"]) if c["state"] == "ACCEPTED"
                             and c["start_ms"] <= a["t_ms"] and c["end_ms"] >= b["t_ms"]), None)
         camera = approximate_camera(calibration, *size)
-        span = frames[a["frame_index"]:b["frame_index"]+1]
         result = estimate(a["point"], b["point"], span, obs, camera, size)
         if not result:
             warnings.append("击球点或时间不足以估算该拍，请复核。")

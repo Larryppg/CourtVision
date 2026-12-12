@@ -15,7 +15,8 @@ export default defineConfig({
   workers: 1,
   timeout: 120_000,
   expect: { timeout: 12_000 },
-  testIgnore: vision ? ['**/manual.spec.ts', '**/replay.spec.ts'] : ['**/r19.spec.ts'],
+  testIgnore: [...(vision ? ['**/manual.spec.ts', '**/replay.spec.ts'] : ['**/r19.spec.ts']),
+    ...(process.env.COURTVISION_GEN_E2E === '1' ? [] : ['**/generalization.spec.ts'])],
   outputDir: resolve(project, 'local-data', vision ? 'r19-playwright' : 'playwright'),
   use: {
     baseURL,

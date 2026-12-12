@@ -92,5 +92,25 @@ npm run test:e2e
 ## 交付线
 M0–M4：A 单独交付真实单视频+人工标定/关键帧、米制复盘、协作推演、恢复与导出；M5：真实自动追踪（A 基础 provider、B 专业增强，独立验收）；M6：双机位、3D、球路、Live、训练档案等。若 M5 失败，发布 M4 明确标“人工辅助”，不可称自动数字孪生；若 M4 标定失败，只能发布 M2 部分版本。详见 docs/MVP.md。
 
+## 陌生录像的本地分析
+
+在项目根目录使用独立数据目录启动。依赖本机已有的 FFmpeg、OpenCV、NanoDet 及可选的 [WFBARNet 权重](src/tests/vision/SHUTTLE.md)。请仅导入已获授权的原片。
+
+```powershell
+$env:HOST='127.0.0.1'
+$env:PORT='8358'
+$env:WEB_PORT='5358'
+$env:DATA_DIR=Join-Path $PWD 'local-data/gen-1/preview'
+$env:VISION_ENABLED='true'
+$env:CLEAN_ANALYSIS='1'
+$env:BALL_TRACK_ENABLED='true'
+$env:FLIGHT_ENABLED='true'
+npm.cmd run dev
+```
+
+打开 http://127.0.0.1:5358/ ，新建比赛、导入录像。先分析一小段场线。缺角时可暂停选取四个分散的真实交点，用原片开关对照。蓝线表示参考帧依据，黄虚线是推算，俯视图斜纹标出画面外。人物跟踪可改用网柱方向。球检测默认只试算 3 秒，先核对原帧，再决定是否补录。当前为离线计算后随录像同步显示。未独立验证的场线不能解锁米制分析。关闭视觉仍可手工复盘。
+
+纯原片模式禁用示例与预分析包，普通示例可在另一数据目录关闭 CLEAN_ANALYSIS 后使用。查看[四类实拍结果及适用范围](src/tests/vision/GENERALIZATION.md)。
+
 ## Codex
 直接在仓库打开 Codex，参阅 [接力方式](docs/CODEX_ORCHESTRATION.md)。本地开发素材、模型权重、密钥均留在忽略目录。

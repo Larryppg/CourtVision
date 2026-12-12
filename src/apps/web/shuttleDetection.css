@@ -1,0 +1,19 @@
+.shuttle-detection, .shuttle-review, .shuttle-job {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+.shuttle-detection { margin-top: 14px; }
+.shuttle-detection h2 { margin-right: auto; }
+.shuttle-detection p, .shuttle-detection h2 { margin-block: 0; }
+.shuttle-detection small, .shuttle-detection details { color: var(--muted); line-height: 1.55; }
+.shuttle-detection button { font-size: .875rem; }
+.shuttle-detection summary { color: var(--accent); cursor: pointer; }
+.shuttle-detection progress { width: 100%; accent-color: var(--fill); }
+.shuttle-range { display: grid; gap: 8px 12px; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.shuttle-review { background: var(--surface); border-radius: 12px; padding: 14px; }
+.shuttle-review label { flex: 1 1 150px; }
+.shuttle-review .actions { align-items: end; }
+.shuttle-review .actions span, .shuttle-review .actions strong { align-self: center; }

@@ -73,6 +73,8 @@ class Correction(Input):
 
 
 def has_example(record):
+    if record.get("clean_analysis"):
+        return False
     provenance = record["provenance"]
     return (provenance.get("sha256") == R10_SHA
             or any(s.get("sha256") == R10_SHA and s.get("original_pts") and s.get("time_base")
@@ -89,17 +91,17 @@ def check_pixel(pixel, media):
         raise invalid("球点在原片像素范围以外")
 
 
-def locate(store, record, frames, source):
+def locate(store, record, frames, source, *, local=False):
     media, provenance = record["public"], record["provenance"]
-    if source.rotation != 0 or (source.width_px, source.height_px) != (media["width_px"], media["height_px"]):
-        raise invalid("球路坐标方向或尺寸与录像不符，目前支持未旋转原片")
+    if (source.rotation != 0 and not local) or (source.width_px, source.height_px) != (media["width_px"], media["height_px"]):
+        raise invalid("球路方向或尺寸与录像不符，外部包仅支持未旋转原片")
     if source.sha256 == provenance.get("sha256"):
         rotation = record.get("rotation")
         if rotation is None and not record.get("example_id"):
             stream = run("ffprobe", "-v", "error", "-select_streams", "v:0", "-show_streams",
                          "-of", "json", video_path(store, record, "original"))
             rotation = rotation_degrees(json.loads(stream)["streams"][0])
-        if rotation:
+        if (rotation or 0) != source.rotation or (rotation and not local):
             raise invalid("旋转视频需要先统一原片坐标方向")
         start, pts = 0, [f["pts"] for f in frames]
         base = [frames[0]["time_base_num"], frames[0]["time_base_den"]]
@@ -122,10 +124,10 @@ def changed(store, db, state):
     store.save(db, state)
 
 
-def import_bundle(store, db, state, actor, body, frames):
+def import_bundle(store, db, state, actor, body, frames, *, local=False):
     record = state["media"]
     bundle = body.bundle
-    start = locate(store, record, frames, bundle.source)
+    start = locate(store, record, frames, bundle.source, local=local)
     seen = set()
     for result in bundle.results:
         i, observation = result.frame_id, result.track

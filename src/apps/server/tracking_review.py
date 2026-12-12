@@ -11,8 +11,9 @@ def reviewed_job(output, state, revision=None):
         return output
     original_segments = tracking.get("candidate_tracks", {})
     original_version = tracking.get("version")
-    output = recovered_seed(output, state)
-    tracking = apply_rally19_foot_review(output["tracking"], state.get("media"))
+    if not (state.get("media") or {}).get("clean_analysis"):
+        output = recovered_seed(output, state)
+        tracking = apply_rally19_foot_review(output["tracking"], state.get("media"))
     batches = state.get("review_batches", [])
     latest = len(batches)
     revision = latest if revision is None else revision

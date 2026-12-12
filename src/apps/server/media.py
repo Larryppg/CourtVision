@@ -44,7 +44,7 @@ def rotation_degrees(stream):
 def scan(path, media_id):
     raw = run("ffprobe", "-v", "error", "-select_streams", "v:0", "-show_frames",
               "-show_streams", "-show_format", "-show_entries",
-              "frame=best_effort_timestamp,pts,pkt_pts,pkt_duration:stream=width,height,codec_name,pix_fmt,time_base,duration_ts:stream_tags=rotate:stream_side_data=rotation:format=start_time",
+              "frame=best_effort_timestamp,pts,pkt_pts,pkt_duration:stream=width,height,sample_aspect_ratio,codec_name,pix_fmt,time_base,duration_ts:stream_tags=rotate:stream_side_data=rotation:format=start_time",
               "-of", "json", path)
     result = json.loads(raw)
     streams = result.get("streams", [])
@@ -90,7 +90,7 @@ def read_upload(source, directory, media_id, match_id, provenance, synthetic):
     elif header.startswith(b"\x1a\x45\xdf\xa3") and b"webm" in header.lower():
         ext, mime = "webm", "video/webm"
     else:
-        raise invalid("请选择有效的 MP4 或 WebM 视频")
+        raise invalid("请选择有效的 MP4、MOV 或 WebM 视频")
     original = original.rename(directory / ("original." + ext))
     stream, frames, duration, width, height, offset = scan(original, media_id)
     playable = (ext == "mp4" and stream["codec_name"] == "h264" and stream.get("pix_fmt") in {"yuv420p", "yuvj420p"}
@@ -112,7 +112,8 @@ def read_upload(source, directory, media_id, match_id, provenance, synthetic):
                                 license_state="synthetic" if synthetic else "authorized"))
     (directory / "frames.json").write_text(json.dumps(frames, separators=(",", ":")), encoding="utf-8")
     return dict(public=public, playback=playback, original=original.name, mime=mime, offset=offset,
-                frames_count=len(frames), rotation=rotation_degrees(stream),
+                frames_count=len(frames), rotation=rotation_degrees(stream), sar=stream.get("sample_aspect_ratio","1:1"),
+                encoded_size=[stream["width"], stream["height"]],
                 provenance={**provenance, "sha256": digest.hexdigest()})
 
 

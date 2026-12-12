@@ -14,6 +14,7 @@ interface BallData {
     model:{name:string;revision:string;weight_name:string;weight_sha256:string;pipeline:string};rows:Row[]};
 }
 interface Props {
+  clean?:boolean;
   path:string;token:string;role:Role;locked:boolean;playing:boolean;shotPicking:boolean;revision:number;
   frame?:Frame;frames:Frame[];media:Media;rallies:Rally[];overlay:HTMLDivElement|null;manualFrames:Set<string>;
   jump:(f:Frame)=>void;
@@ -26,7 +27,7 @@ function pixelLabel(point:Point) {
   return point.map(v=>Math.round(v*10)/10).join(", ")+" px";
 }
 
-export function BallTrack({path,token,role,locked,playing,shotPicking,revision,frame,frames,media,rallies,overlay,manualFrames,jump}:Props) {
+export function BallTrack({clean,path,token,role,locked,playing,shotPicking,revision,frame,frames,media,rallies,overlay,manualFrames,jump}:Props) {
   const [data,setData]=useState<BallData|null>(null);
   const [file,setFile]=useState<File|null>(null);
   const [show,setShow]=useState(true);
@@ -48,7 +49,9 @@ export function BallTrack({path,token,role,locked,playing,shotPicking,revision,f
     return frames.map(f=>{
       while(index<ordered.length && ordered[index].end_ms<f.t_ms)index++;
       const rally=ordered[index];
-      return rally && rally.start_ms<=f.t_ms ? rally.id : undefined;
+      if(!rally || rally.start_ms>f.t_ms)return undefined;
+      if(ordered[index+1]?.start_ms<=f.t_ms)return null;
+      return rally.id;
     });
   },[frames,rallies]);
   const row=frame && byIndex.get(frame.frame_index);
@@ -58,6 +61,8 @@ export function BallTrack({path,token,role,locked,playing,shotPicking,revision,f
   if(show && visible && row && frame){
     for(let i=frame.frame_index;i>=Math.max(0,frame.frame_index-9);i--){
       const r=byIndex.get(i);
+      if(i<frame.frame_index && (rallyIds[i]===null ||
+        (frames[i+1].pts-frames[i].pts)*frames[i].time_base_num*10>frames[i].time_base_den))break;
       if(!r?.pixel || r.state!=="observed" || r.source!==row.source || manualFrames.has(r.frame_id) || rallyIds[i]!==rallyIds[frame.frame_index])break;
       tail.unshift(r.pixel);
     }
@@ -98,8 +103,9 @@ export function BallTrack({path,token,role,locked,playing,shotPicking,revision,f
     <h3>羽毛球轨迹辅助</h3>
     {error && <p role="alert" className="error">{error} <button onClick={()=>{setError("");refresh(n=>n+1);}}>重新读取球轨迹</button></p>}
     {data?.enabled && <>
+      {clean && !track && <p className="muted">当前没有二维球点，可直接手工标拍。</p>}
       {role==="host" && data.example_available && !track && <button disabled={busy||locked} onClick={()=>void write("example")}>载入 Rally 10 离线球路</button>}
-      {role==="host" && <div className="actions"><label>本地球轨迹 JSON<input type="file" accept=".json,application/json" onChange={e=>setFile(e.target.files?.[0] ?? null)} /></label>
+      {!clean && role==="host" && <div className="actions"><label>本地球轨迹 JSON<input type="file" accept=".json,application/json" onChange={e=>setFile(e.target.files?.[0] ?? null)} /></label>
         <button disabled={!file||busy||locked} onClick={()=>void write("import")}>导入球轨迹</button></div>}
       {track && <>
         <div className="actions"><span>{track.model.name} · {track.model.weight_name}</span>

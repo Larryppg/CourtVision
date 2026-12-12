@@ -51,6 +51,8 @@ def snapshot(state, member):
                 rallies=state["rallies"] if access else [],
                 rally_sides=state.get("rally_sides", {}) if access else {},
                 ball_track_revision=state.get("ball_track_revision", 0) if access else 0,
+                contact_revision=state.get("contact_revision", 0) if access else 0,
+                line_revision=state.get("line_analysis", {}).get("rev", 0) if access else 0,
                 flight_revision=state.get("flight_revision", 0) if access else 0,
                 observations=state["observations"] if access else [],
                 provenance=media["provenance"] if media else None,

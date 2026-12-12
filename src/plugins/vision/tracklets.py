@@ -352,6 +352,23 @@ class DoublesTracking:
                 scores[player] = shirt_similarity(shirt, histogram)
         return scores
 
+    def accepts(self, owner, item):
+        return True
+
+    def initialize(self, frame, candidates, visible, appearance):
+        if not self.bound and len(candidates) == len(visible) == 4 and all(c["foot_px"] for c in candidates):
+            by_depth = sorted(visible, key=lambda t: -visible[t]["foot_px"][1])
+            near, far = by_depth[:2], by_depth[2:]
+            near_back, far_front = visible[near[-1]], visible[far[0]]
+            min_gap = .15 * (far_front["bbox"][3] - far_front["bbox"][1])
+            if near_back["foot_px"][1] - far_front["foot_px"][1] > min_gap:
+                order = sorted(near, key=lambda t: visible[t]["foot_px"][0])
+                order += sorted(far, key=lambda t: visible[t]["foot_px"][0])
+                self.bound = dict(zip(self.players, order, strict=True))
+                self.shirts = {p: appearance[visible[t]["id"]] for p, t in self.bound.items()
+                               if appearance.get(visible[t]["id"])}
+                self.result["initial_frame_id"] = frame["frame_id"]
+
     def advance(self, frame, candidates, appearance=None):
         appearance = appearance or {}
         # Only selected boxes can be reassociated; rejected raw boxes remain available for review.
@@ -363,6 +380,8 @@ class DoublesTracking:
 
         def compatible(track, col):
             owner = owners.get(track)
+            if owner and not self.accepts(owner, candidates[col]):
+                return False
             if owner not in scores[col]:
                 return True
             own = scores[col][owner]
@@ -378,20 +397,7 @@ class DoublesTracking:
                 visible[track] = item
                 self.result["candidate_tracks"][item["id"]] = track
 
-        if not self.bound and len(candidates) == len(visible) == 4 and all(c["foot_px"] for c in candidates):
-            by_depth = sorted(visible, key=lambda t: -visible[t]["foot_px"][1])
-            near, far = by_depth[:2], by_depth[2:]
-            # Wait for separation in depth before assigning the two teams.
-            near_back = visible[near[-1]]
-            far_front = visible[far[0]]
-            min_gap = .15 * (far_front["bbox"][3] - far_front["bbox"][1])
-            if near_back["foot_px"][1] - far_front["foot_px"][1] > min_gap:
-                order = sorted(near, key=lambda t: visible[t]["foot_px"][0])
-                order += sorted(far, key=lambda t: visible[t]["foot_px"][0])
-                self.bound = dict(zip(self.players, order, strict=True))
-                self.shirts = {p: appearance[visible[t]["id"]] for p, t in self.bound.items()
-                               if appearance.get(visible[t]["id"])}
-                self.result["initial_frame_id"] = frame["frame_id"]
+        self.initialize(frame, candidates, visible, appearance)
 
         # Require a unique recovery in both directions. Short gaps may use isolated
         # overlapping endpoints. Longer gaps require distinctive shirt evidence.
@@ -404,6 +410,8 @@ class DoublesTracking:
             recovery[p] = []
             for t in free:
                 col = by_id[visible[t]["id"]]
+                if not self.accepts(p, visible[t]):
+                    continue
                 player_scores = scores[col]
                 own = player_scores.get(p, 0)
                 other = max((s for rival, s in player_scores.items() if rival != p), default=0)

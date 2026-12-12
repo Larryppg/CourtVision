@@ -6,6 +6,8 @@ import { useRoom } from "./room";
 import { GeometryTools, type GeometryHandle } from "./geometry";
 import { Tactics, type TacticsHandle } from "./tactics";
 import { Shots } from "./shots";
+import { CourtLines } from "./courtLines";
+import { ShuttleDetection } from "./shuttleDetection";
 import { FlightReplay } from "../../packages/flight/FlightReplay";
 import { currentTrails, projectedTracking, TrackingOverlay, useVision, VisionReview, type VisionCandidate } from "./vision";
 import { courtTrailColors, trackingColors } from "./playerColors";
@@ -49,6 +51,8 @@ export function Workspace({ credentials, onClose, onAuthorizationLost, remember 
   const [followPending, setFollowPending] = useState(false);
   const [annoPin, setAnnoPin] = useState<Pin | null>(null);
   const [boundary, setBoundary] = useState<Boundary>();
+  const [lineMount, setLineMount] = useState<HTMLDivElement | null>(null);
+  const [markHint, setMarkHint] = useState<{index:number; hitter:string|null}>();
   const [markRequest, setMarkRequest] = useState(0);
   const [pinning, setPinning] = useState(false);
   const [visionCandidate, setVisionCandidate] = useState<VisionCandidate | null>(null);
@@ -237,6 +241,7 @@ export function Workspace({ credentials, onClose, onAuthorizationLost, remember 
     const frame = frames[replay.index];
     if (!frame || !metadataReady || !online || (follow && role !== "host")) return;
     if (key === "m" && role !== "viewer") {
+      setMarkHint(undefined);
       setMarkRequest(value => value + 1);
       requestAnimationFrame(() => document.getElementById("shot-review")?.scrollIntoView({block:"start"}));
     } else if ((key === "i" || key === "o") && role === "host") {
@@ -295,6 +300,11 @@ export function Workspace({ credentials, onClose, onAuthorizationLost, remember 
   const player = video.current;
   const displayAspect = metadataReady && player?.videoHeight
     ? player.videoWidth / player.videoHeight : media ? media.width_px / media.height_px : 16 / 9;
+  function locate(f:{t_ms:number;frame_index:number}) {
+    setMobile("video");
+    video.current?.pause();
+    seek(f.t_ms, f.frame_index);
+  }
   const videoStyle = { "--video-aspect": displayAspect } as CSSProperties;
   const coords = (point: Point) => ({ left: `${point[0] * 100}%`, top: `${point[1] * 100}%` });
   function selectCandidate(candidate: VisionCandidate) {
@@ -337,6 +347,12 @@ export function Workspace({ credentials, onClose, onAuthorizationLost, remember 
       {!online && <p className="banner" role="status">协作连接中断，系统正在重连。草稿需要在恢复后手动提交。</p>}
       {error && <p className="error" role="alert">{error}</p>}
       {toast && <p className={toast.error ? "error" : "banner"} role={toast.error ? "alert" : "status"}>{toast.text}</p>}
+      {media && vision.readiness?.enabled && !snapshot.provenance?.example_id &&
+        <nav className="actions" aria-label="原片分析">
+          <span className="muted">{snapshot.provenance?.clean_analysis ? "纯原片 · 无预置" : "本机分析"} · 离线计算，按帧回放</span>
+          <a href="#line-tools">场线补齐</a><a href="#tracking-tools">人物跟踪</a>
+          {vision.readiness.ball && <a href="#shuttle-tools">本地球检测</a>}
+        </nav>}
       {modal === "upload" && <Upload submit={async (body) => { const result = await transactFromMatch(credentials, body, refresh, setToast); if (result) setModal(""); }} />}
       {modal === "invite" && <Invite submit={async (body) => { const result = await transact<Invitation>("/invites", body); return result.ok ? result.result : undefined; }} roomId={credentials.room_id} />}
       <div className="mobile-view segments" role="group" aria-label="工作区视图">
@@ -448,7 +464,7 @@ export function Workspace({ credentials, onClose, onAuthorizationLost, remember 
             if (event.target !== event.currentTarget) return;
             const rect = event.currentTarget.getBoundingClientRect();
             activeCourtLayer.place([(event.clientX - rect.left) / rect.width * 6.1, (1 - (event.clientY - rect.top) / rect.height) * 13.4]);
-          } : undefined}>{activeCourtLayer ? activeCourtLayer.markers : courtLayer === "heat" ? tactics.current?.heat : <><CourtTrail samples={trail} players={snapshot.match.players} currentOnly={projected !== null} />{courtLayer === "observations" && <div className="court-flight" ref={setFlightMount} />}{points.map((sample) => {
+          } : undefined}>{activeCourtLayer ? activeCourtLayer.markers : courtLayer === "heat" ? tactics.current?.heat : <><div ref={setLineMount} style={{position:"absolute", inset:0, pointerEvents:"none"}}/><CourtTrail samples={trail} players={snapshot.match.players} currentOnly={projected !== null} />{courtLayer === "observations" && <div className="court-flight" ref={setFlightMount} />}{points.map((sample) => {
             const slot = snapshot.match.players.findIndex(p => p.id === sample.player_id);
             const player = snapshot.match.players[slot];
             const origin = "reviewLabel" in sample ? String(sample.reviewLabel) : sourceLabel(sample.source, true);
@@ -463,7 +479,7 @@ export function Workspace({ credentials, onClose, onAuthorizationLost, remember 
         </section>
       </div>
       {media && <Shots snapshot={snapshot} frame={activeFrame} roomPath={roomPath} token={token} playing={replay.playing}
-        selectedRallyId={rally?.id ?? ""} onSelectRally={setRallyId} markRequest={markRequest}
+        selectedRallyId={rally?.id ?? ""} onSelectRally={setRallyId} markRequest={markRequest} markHint={markHint}
         trackingRevision={[vision.scan?.job.id,vision.scan?.job.status,vision.scan?.tracking?.review_rev].join("/")}
         stream={streamUrl} offset={offset} locked={locked} pin={shotPin}
         overlay={pictureReady && !player?.seeking ? shotOverlay : null} frames={frames}
@@ -472,7 +488,16 @@ export function Workspace({ credentials, onClose, onAuthorizationLost, remember 
         jumpFreely={s=>{setFollow(false);setMobile("video");video.current?.pause();seek(s.t_ms,s.frame_index,false);}}
         saveBranch={async b=>(await command("branch.upsert",b.id,b.rev,b)).ok}/>}
       <div className="detail-grid" data-tools-epoch={toolsEpoch}>
-        {media && <VisionReview vision={vision} media={media} frame={activeFrame} host={role === "host"} players={snapshot.match.players} seek={(frame) => {
+        {media && <CourtLines snapshot={snapshot} roomPath={roomPath} token={token} frame={activeFrame} locked={locked}
+          playing={replay.playing} jump={locate} showVideo={()=>setMobile("video")} planMount={lineMount} overlay={pictureReady && !player?.seeking ? shotOverlay : null}/>}
+        {media && <ShuttleDetection snapshot={snapshot} roomPath={roomPath} token={token} frame={activeFrame} locked={locked}
+          playing={replay.playing} jump={locate} tracking={[vision.scan?.job.id,vision.scan?.job.status].join("/")} onMark={(f,hitter) => {
+            locate(f);
+            setMarkHint({index:f.frame_index,hitter});
+            setMarkRequest(n=>n+1);
+          }}/>}
+        {media && <VisionReview vision={vision} showVideo={()=>setMobile("video")} clean={!!snapshot.provenance?.clean_analysis} lines={snapshot.line_revision ?? 0}
+          overlay={pictureReady && !player?.seeking && !replay.playing ? shotOverlay : null} media={media} frame={activeFrame} host={role === "host"} players={snapshot.match.players} seek={(frame) => {
           if (!locked) {video.current?.pause(); seek(frame.t_ms, frame.frame_index);}
         }} onSelect={selectCandidate} onCorrect={() => {
           video.current?.pause();
@@ -562,7 +587,7 @@ function Upload({ submit }: { submit: (body: FormData) => Promise<void> }) {
     event.preventDefault(); const body = new FormData(event.currentTarget); setPending(true);
     try { await submit(body); } finally { setPending(false); }
   }}>
-    <label>录像文件<input name="file" type="file" accept="video/mp4,video/webm,.mp4,.webm" required /></label>
+    <label>录像文件<input name="file" type="file" accept="video/mp4,video/quicktime,video/webm,.mp4,.mov,.webm" required /></label>
     <label>素材来源<input name="source" placeholder="例如 队伍训练自录" required /></label>
     <label>授权范围<input name="rights" placeholder="例如 已获同意，在本房间内复盘" required /></label>
     <label className="inline-check"><input type="checkbox" name="confirm" value="true" required />我已获准在 CourtVision 导入和使用此录像</label>
