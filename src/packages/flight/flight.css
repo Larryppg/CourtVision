@@ -38,6 +38,8 @@
 .cv-flight label.cf-sub { display: inline-flex; align-items: center; gap: 6px; }
 .cv-flight button { padding: 6px 10px; font-size: 13px; }
 .cv-flight .cf-toggle { margin-left: auto; color: var(--accent); }
+.cv-flight button.cf-feature { color: var(--fill-ink); background: var(--fill); font-weight: 600; }
+.cv-flight button.cf-feature:hover:not(:disabled) { background: var(--fill-hover); }
 .cv-flight .cf-shots { gap: 6px; flex-wrap: nowrap; overflow-x: auto; min-width: 0; padding: 3px; scrollbar-width: thin; }
 .cv-flight .cf-shots button {
   flex: none;

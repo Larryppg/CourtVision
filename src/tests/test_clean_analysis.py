@@ -22,6 +22,8 @@ class CleanUpload(TestCase):
             self.assertFalse(any(x["ready"] for x in self.client.get("/api/v1/examples/status").json().values()))
         for example in ("doubles-review","rally-19"):
             self.assertEqual(self.client.post("/api/v1/examples/"+example).status_code,403)
+        for path in ("status", "", "media/D"):
+            self.assertEqual(self.client.get("/api/v1/showcase/"+path).status_code,404)
 
     @skipUnless(RALLY19_VIDEO.is_file(), "requires the authorized reference clip")
     def test_matching_hash_no_flight_or_annotations(self):

@@ -9,6 +9,7 @@ export interface TacticsHandle {
   markers: ReactNode;
   place: (point: Point) => void;
   heat: ReactNode;
+  heatPicker?: ReactNode;
   heatLabel?: string;
 }
 
@@ -119,7 +120,17 @@ export function Tactics({ motionMount, seekGap, onReportShot, refHandle, onVisua
     }
     refHandle.current = {
       place(point) { if (branch && playerId && positionMode && canEdit) placeFor(playerId, point); },
-      heat: heatBins && Object.keys(heatBins).length > 0 ? <HeatLayer bins={heatBins} /> : null,
+      heat: heatBins && Object.keys(heatBins).length > 0 ? <HeatLayer bins={heatBins} tracked={sample} /> : null,
+      heatPicker: sample && heatRow && <div className="heat-picker" role="group" aria-label="切换个人热区">
+        <strong>个人热区</strong>
+        {players.map((p, i) => <button key={p.id} aria-pressed={heatRow.player_id === p.id}
+          onClick={() => setHeatPlayer(p.id)}>
+          <b style={{backgroundColor:trackingColors[i]}}>{i + 1}</b>{p.name}
+        </button>)}
+        {heatBins && Object.keys(heatBins).length > 0 && <div className="heat-scale">
+          <span>0</span><i/>{Math.max(...Object.values(heatBins))} {heatMode === "dwell" ? "ms" : "点"}
+        </div>}
+      </div>,
       heatLabel: heatBins && Object.keys(heatBins).length > 0 ? `${heatName} · ${heatMode === "points" ? densityLabel : "有效驻留时间"} · 0.25 m 网格` : undefined,
       markers: branch?.positions.map((position) => {
         const slot = players.findIndex((item) => item.id === position.player_id);
@@ -140,7 +151,7 @@ export function Tactics({ motionMount, seekGap, onReportShot, refHandle, onVisua
       }),
     };
     update.current();
-  }, [branch, playerId, canEdit, heatBins, heatMode, heatName, densityLabel, players, positionMode, refHandle]);
+  }, [branch, playerId, canEdit, heatBins, heatMode, heatName, heatRow, sample, densityLabel, players, positionMode, refHandle]);
 
   function setHalf(half: "near" | "far") {
     if (!branch) return;
@@ -251,10 +262,14 @@ export function Tactics({ motionMount, seekGap, onReportShot, refHandle, onVisua
   </>;
 }
 
-function HeatLayer({ bins }: { bins: Record<string, number> }) {
+function HeatLayer({ bins, tracked }: { bins: Record<string, number>; tracked: boolean }) {
   const max = Math.max(...Object.values(bins), 1);
   return <>{Object.entries(bins).map(([key, hits]) => {
     const [x, y] = key.split(",").map((cell) => Number(cell) * .25);
-    return <span className="heat-cell" key={key} style={{ ...markerStyle([x, Math.min(y + .25, 13.4)]), width: `${Math.min(.25, 6.1 - x) / 6.1 * 100}%`, height: `${Math.min(.25, 13.4 - y) / 13.4 * 100}%`, opacity: .24 + .76 * hits / max }} />;
+    const ratio = hits / max;
+    const color = tracked ? { backgroundColor: `hsl(${100 - 94 * ratio} 94% 60%)`, opacity: .62 + .38 * ratio }
+      : { opacity: .24 + .76 * ratio };
+    return <span className="heat-cell" key={key} style={{ ...markerStyle([x, Math.min(y + .25, 13.4)]),
+      width: `${Math.min(.25, 6.1 - x) / 6.1 * 100}%`, height: `${Math.min(.25, 13.4 - y) / 13.4 * 100}%`, ...color }} />;
   })}</>;
 }

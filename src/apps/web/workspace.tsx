@@ -449,6 +449,8 @@ export function Workspace({ credentials, onClose, onAuthorizationLost, remember 
         {media && <FlightReplay key={media.id} snapshot={snapshot} frame={activeFrame}
           roomId={credentials.room_id} token={token} locked={locked} playing={replay.playing}
           planMount={flightMount} showCourt={() => setMobile("court")}
+          showPlayers={snapshot.provenance?.example_id === "rally-19" && tactics.current?.heat
+            ? layer => { setCourtLayer(layer); setMobile("court"); } : undefined}
           courtActive={mobile==="court"} showVideo={() => setMobile("video")} overlay={pictureReady && !player?.seeking ? shotOverlay : null}
           jump={(f, id, preserveView) => { if (!preserveView) setMobile("video"); setRallyId(id ?? ""); video.current?.pause(); seek(f.t_ms, f.frame_index); }} />}
         <section className="panel court-panel" aria-labelledby="court-title">
@@ -473,7 +475,9 @@ export function Workspace({ credentials, onClose, onAuthorizationLost, remember 
               data-frame-id={activeFrame?.frame_id} data-x={sample.xy_m![0]} data-y={sample.xy_m![1]} data-source={sample.source}
               data-team={player?.team} data-state={sample.state} key={sample.player_id} title={label} aria-label={label}
               style={{...coords([sample.xy_m![0] / 6.1, 1 - sample.xy_m![1] / 13.4]), background:trackingColors[slot]}}>{slot+1}</span>;
-          })}</>}</CourtTemplate></div>
+          })}</>}</CourtTemplate>
+            {courtLayer === "heat" && tactics.current?.heatPicker}
+          </div>
           <p className="court-note">{courtLayer === "tactics" ? "假设站位保存到独立战术分支。" : courtLayer === "heat" ? tactics.current?.heatLabel ?? "当前回合没有可用的热图" : calibration ? projected ? "近端在下 · 编号同录像 · 最近 2 秒连续轨迹" : points.length ? "已发布轨迹 · 虚线标记为插值估计" : "当前帧无可用球员站位" : "米制未验证 · 完成下方人工标定后，这里会随录像显示球员站位。"}</p>
           {snapshot.provenance?.example_id === "rally-19" && <div ref={setMotionMount} />}
         </section>

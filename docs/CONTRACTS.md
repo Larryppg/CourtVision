@@ -94,3 +94,12 @@ Command/Event 增量支持 `flight.anchor` 和 `flight.color`。两者的 resour
 - 场线区间的 registered 和 anchor_frame 表示相对原始参考帧重新定位。H 为空时，raw_lines 仅在 reference_frame 对应的展示帧提供原图亮纹，不能据此分队、计算米制坐标或补画场外内容。
 
 - GET 的 prior_reviews 单列仍有人工决定、当前未提名的原帧。条目含 historical、原帧资料和 review。只对同一 track_id 按原帧号保留修订，当前 candidates 不继承相邻提名的决定。重新修订仍要检查版本和回合范围。
+
+## 本机实拍展示 · SHOW-1
+
+普通模式下的只读路由，不创建房间，不接受上传。纯原片模式不注册这些路由。仅允许本机回环直接访问或同源读取。
+
+- `GET /api/v1/showcase/status` 返回 `ready` 布尔值和 `clips` 数组。只有原片和叠加数据的摘要都匹配才列入。空数组表示无可用示例。
+- `GET /api/v1/showcase/?clip=D` 返回实拍回放页。默认优先竖屏 D，也可选低位 B、场边 C3、高位 A。无素材返回 404。
+- `GET /api/v1/showcase/media/{key}` 仅提供上述已核对的 MP4，支持 Range 206。未知键或文件不匹配返回 404。非本机访问返回 403。
+- `GET /api/v1/health` 中的 `features.clean_analysis` 用来区分主动禁用与本机缺件。内置模拟回合独立于上述 API，不写入复盘或导出数据。

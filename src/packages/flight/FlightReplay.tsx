@@ -11,6 +11,7 @@ type Props = {
   frame?: Frame; token: string; roomId: string; locked: boolean;
   jump: (frame: Cursor, rally: string | null, preserveView?: boolean) => void; playing: boolean; showVideo: () => void;
   overlay: HTMLDivElement | null; courtActive: boolean; planMount: HTMLDivElement | null; showCourt: () => void;
+  showPlayers?: (layer: "observations" | "heat") => void;
 };
 const views = { oblique: "斜上方", net: "网边", top: "正上方", reverse: "反向斜视" };
 const cameras = Object.keys(views) as View[];
@@ -97,7 +98,7 @@ function AnchorEditor({ frame, anchor, rev, busy, save }: {
   </div>;
 }
 
-export function FlightReplay({ snapshot, frame, roomId, token, jump, locked, playing, showVideo, overlay, courtActive, planMount, showCourt }: Props) {
+export function FlightReplay({ snapshot, frame, roomId, token, jump, locked, playing, showVideo, overlay, courtActive, planMount, showCourt, showPlayers }: Props) {
   const roomPath = "/rooms/" + encodeURIComponent(roomId);
   const [loaded, setLoaded] = useState<{ data:Replay; scope:string }>();
   const [error, setError] = useState("");
@@ -160,6 +161,7 @@ export function FlightReplay({ snapshot, frame, roomId, token, jump, locked, pla
       a.rally_id === current.rally_id && a.point && a.frame_index <= index).map(a => a.point!) : [],
   };
   const editable = snapshot.role !== "viewer" && !locked;
+  const featured = snapshot.provenance?.example_id === "rally-19" && data.segments.find(s => s.number === 7);
   const anchor = data.anchors.find(a=>a.frame_index===index);
   const rev = frame ? data.anchor_revs[frame.frame_id] ?? 0 : 0;
   const select = (s: Segment, expand = true) => {
@@ -197,6 +199,8 @@ export function FlightReplay({ snapshot, frame, roomId, token, jump, locked, pla
     <div className="cf-line">
       <strong>多视角球路</strong>
       <span className="cf-sub">{data.simulated ? "模拟 · " : ""}单机位估算{data.segments.length ? " · "+data.segments.length+" 拍" : ""}</span>
+      {featured && !open && <button className="cf-feature" disabled={locked}
+        onClick={() => { setView("all"); select(featured); }}>第 7 拍 · 四视角</button>}
       <button className="cf-toggle" aria-expanded={open} onClick={() => {
         if (!open) { showVideo(); setView("all"); }
         else { showCourt(); setEditing(false); }
@@ -205,6 +209,10 @@ export function FlightReplay({ snapshot, frame, roomId, token, jump, locked, pla
         {open ? "返回俯视图" : "打开四视角"}
       </button>
     </div>
+    {showPlayers && <div className="cf-row" role="group" aria-label="实拍人物复盘">
+      <button onClick={() => { setEditing(false); setOpen(false); showPlayers("observations"); }}>四人跟踪</button>
+      <button onClick={() => { setEditing(false); setOpen(false); showPlayers("heat"); }}>个人热区</button>
+    </div>}
     {!!data.segments.length && <div className="cf-shots" ref={shotStrip} aria-label="跳至拍内">
       {data.segments.map((s,i) => {
         const rally = snapshot.rallies.findIndex(r=>r.id===s.rally_id);

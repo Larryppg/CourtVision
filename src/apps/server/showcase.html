@@ -1,0 +1,326 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; media-src 'self'; base-uri 'none'; form-action 'none'">
+<title>实拍划线 · CourtVision</title>
+<style>
+*{box-sizing:border-box}
+body{background:#101314;color:#f3faf8;font:15px/1.5 "Microsoft YaHei UI",sans-serif;max-width:1380px;padding:16px clamp(12px,3vw,36px);margin:auto;font-variant-numeric:tabular-nums}
+header,nav,.actions,.strip,.tools,.legend,.row{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+header,.strip,.row{justify-content:space-between}
+header strong{color:#a5e6c8;margin-right:16px}h1{font-size:20px;margin:0;font-weight:600}
+small,p,footer,.legend,summary{color:#afbfbb;font-size:13px}
+button,select,a{font:inherit;border-radius:8px;padding:6px 12px;border:1px solid #384745;background:#202827;color:#e7f3ef;cursor:pointer;text-decoration:none}
+button:disabled{opacity:.45;cursor:default}
+button:enabled:hover,a:hover{border-color:#84d8bb}
+button[aria-pressed=true],#start{background:#a5e6c8;color:#09261e;border-color:transparent;font-weight:bold}
+nav{margin:14px 0 10px}
+nav button{flex:1;white-space:nowrap;padding:10px}
+nav button span{opacity:.75;margin-left:8px;font-size:12px;font-weight:400}
+article{display:grid;grid-template-columns:minmax(0,1fr) minmax(225px,23%);gap:12px;margin-bottom:10px}
+.stage,aside{background:#080c0d;display:grid;place-items:center;border-radius:12px;overflow:hidden;height:clamp(315px,51vh,630px)}
+.stage{background:radial-gradient(ellipse closest-side,#192523,#070a0b);display:flex;gap:16px;justify-content:center}
+aside{background:#1c2221;align-content:center;gap:6px;padding:12px;grid-template-rows:minmax(0,1fr) auto auto;text-align:center}
+#plan{height:100%;max-width:91%}#plan.off{opacity:.18}
+#plane{font-weight:bold;color:#a5e6c8}
+#picture,#focus{position:relative;max-width:100%;max-height:100%}
+video,#crop,#overlay,#magnified{position:absolute;inset:0;width:100%;height:100%}
+#overlay,#magnified{pointer-events:none}
+#focus::after{content:"下半画面 · 2 倍放大";position:absolute;top:9px;left:10px;background:#0c191bda;border-radius:6px;padding:4px 8px;font-size:12px}
+#timeline{width:100%;margin:0;accent-color:#b3f5d7;cursor:pointer;display:block}
+#ribbon,#coverage{display:flex;height:6px;margin:8px 7px;position:relative;overflow:hidden;border-radius:3px}
+#ribbon i,#coverage i{flex:1}
+#mark{position:absolute;width:2px;height:100%;background:white}
+#clock{color:#e5fcf2;font-size:14px;margin-left:auto}
+#state{font-weight:600}#time{color:#abbfbb;font-size:13px}
+.legend{gap:14px;margin:6px 0}.legend b{font-weight:normal}
+.tools{margin:4px 0}
+.strip{background:#1c2221;border-radius:8px;padding:9px 12px}
+p{margin:6px 0}#note{color:#f0e4ca}
+#readings button{font-size:13px;padding:5px 9px}#readings{margin:7px 0}
+#reference{color:#d3e2ff}#reference:empty{display:none}
+details{margin-top:12px;border-top:1px solid #31403e;padding-top:10px}
+summary{cursor:pointer}footer{margin-top:10px}
+#anchors{display:flex;gap:6px;flex-wrap:wrap}
+#anchors button{color:#b3f5d7;border-color:#41836a}
+#active{margin-left:auto;color:#b3f5d7}
+#active[data-off=true]{color:#ffc867}
+@media(max-width:820px){
+ article{grid-template-columns:minmax(0,1fr) 110px;gap:6px}
+ aside,.stage{height:40vh;min-height:245px}aside{padding:6px;font-size:12px}
+ button,select,a,nav button{font-size:13px;padding:5px 8px}
+ nav button span,header small{display:none}
+ h1{font-size:17px}header strong{margin-right:8px}
+ #clock,#state,#line,#active{font-size:12px}#active,#clock{margin-left:0}
+ .legend{gap:7px}#time{margin:0}
+}
+@media(max-width:520px){
+ nav{display:grid;grid-template-columns:1fr 1fr}
+ #anchors button{font-size:12px}
+ #line{max-height:120px;overflow:auto}
+}
+</style>
+</head>
+<body>
+<header>
+<h1><strong>CourtVision</strong>实拍划线</h1>
+<small>实拍录像与已计算结果同步回放 · 仅限本机非商业研究</small>
+<a href="/">返回首页</a>
+</header>
+<nav id="tabs" aria-label="实拍视角"></nav>
+<div class="row">
+ <div class="tools">
+  <button id="original">原片</button><button id="auto">自动场线</button><button id="assist">四点辅助</button>
+  <button id="ball">模型球点</button>
+ </div>
+ <div id="anchors">
+  <button id="first">回到首帧划线</button><button id="reanchor" hidden>二次校正 · 4.167 秒</button>
+ </div>
+</div>
+<article>
+ <div class="stage">
+  <div id="picture"><video muted playsinline></video><svg id="overlay" preserveAspectRatio="none" aria-hidden="true"></svg></div>
+  <div id="focus" hidden><canvas id="crop" aria-label="竖屏下半画面放大"></canvas><svg id="magnified" preserveAspectRatio="none" aria-hidden="true"></svg></div>
+ </div>
+ <aside>
+  <svg id="plan" viewBox="-2 -2 104 224" aria-label="俯视图，斜纹为画外区域">
+   <defs><pattern id="outside" width="6" height="6" patternUnits="userSpaceOnUse"><path d="M0 6L6 0" stroke="#efc366" stroke-width="1"/></pattern></defs>
+   <path fill="#17594e" stroke="#acf0dc" stroke-width=".7" d="M0 0H100V220H0Z M7.54 0V220 M92.46 0V220 M0 12.5H100 M0 77.5H100 M0 142.5H100 M0 207.5H100 M50 0V77.5 M50 142.5V220 M0 110H100"/>
+   <path id="field" fill="url(#outside)" fill-rule="evenodd"/>
+  </svg>
+  <div id="plane"></div><small id="line"></small>
+ </aside>
+</article>
+<div class="actions">
+ <button id="start">播放</button>
+ <select id="rate" aria-label="播放速度"><option value="1">1×</option><option value=".5">0.5×</option><option value=".25">0.25×</option></select>
+ <button id="prev">上一帧</button><button id="next">下一帧</button><button id="mid">中段</button><button id="end">末帧</button>
+ <span id="clock"></span>
+</div>
+<div id="coverage" aria-hidden="true"></div>
+<input id="timeline" type="range" min="0" step="1" value="0" aria-label="跳转到展示帧">
+<div class="legend">
+ <b style="color:#a5e6c8">绿条为有效划线帧</b><b style="color:#54eeff">蓝实线为参考线索</b><b style="color:#ffce58">黄虚线为推算</b>
+ <b id="active"></b>
+</div>
+<p id="note"></p>
+<div class="strip"><span id="state"></span><span id="counts"></span></div>
+<details>
+ <summary>逐帧核对模型球点与计算范围</summary>
+ <div class="tools">
+  <button id="resume">首个补算帧</button><button id="hints">下一处局部亮纹</button>
+  <button id="raw">对照原始候选</button><button id="old">对照旧版两秒</button><button id="check">对照目读</button>
+ </div>
+ <div id="ribbon"></div>
+ <div class="legend">
+  <b style="color:#91ffba">绿圈 候选</b><b style="color:#ffc867">黄虚圈 不足 5 帧</b><b style="color:#ffad42">橙圈 短跳待核</b>
+  <b style="color:#ee86ac">粉色 疑似背景或原始虚圈</b><b>灰色 未检出</b><b>深色 未计算</b><b style="color:#cda8ff">紫线 局部亮纹</b>
+ </div>
+ <div id="readings" class="actions"></div><p id="reference"></p>
+ <p id="time"></p><p id="parts"></p>
+ <p>白色竖线是旧版计算边界。对照仅切换球点覆盖，保留当前场线模式。帧序号从 1 开始。橙圈不参与连线和触球提名。浅蓝十字为独立目读，未参与模型预测。人工球点修正 0 帧。投影供参考，未完成米制验证。候选数无法说明准确率。</p>
+</details>
+<footer id="credit"></footer>
+<script>
+const clips=__CLIPS__;
+const el=id=>document.getElementById(id),v=document.querySelector('video');
+const colors={observed:'#91ffba',short:'#ffc867',invisible:'#7d9593',missing:'#263936',cluster:'#ee86ac',jump:'#ffad42',manual:'#9bccff'};
+const labels={observed:'模型候选',short:'模型候选 · 连续证据不足 5 帧',invisible:'模型未检出',missing:'未计算',cluster:'已筛除 · 疑似固定背景',jump:'短跳待核 · 已筛除连线',manual:'人工修正'};
+let c,mode,i=0,epoch=0,show=true,raw=false,check=false,old=false;
+function syncCrop(){
+ const focus=el('focus');
+ if(focus.hidden)return;
+ const visible=v.readyState>=2&&el('overlay').style.visibility!=='hidden';
+ focus.style.visibility=visible?'':'hidden';
+ if(!visible)return;
+ // Use the same decoded frame for both sizes. A second video would drift.
+ el('crop').getContext('2d').drawImage(v,0,c.h/2,c.w,c.h/2,0,0,c.w,c.h/2);
+ el('magnified').innerHTML=el('overlay').innerHTML;
+}
+function present(visible){
+ el('overlay').style.visibility=visible?'':'hidden';
+ syncCrop();
+}
+function adjust(){
+ if(!c)return;
+ const rect=document.querySelector('.stage').getBoundingClientRect(),a=v.videoWidth/v.videoHeight||c.w/c.h;
+ const withCrop=c.key==='D'&&rect.width>=620;
+ el('focus').hidden=!withCrop;
+ const w=Math.min(withCrop?(rect.width-16)/3:rect.width,rect.height*a);
+ Object.assign(el('picture').style,{width:w+'px',height:w/a+'px'});
+ if(withCrop){
+   Object.assign(el('focus').style,{width:w*2+'px',height:w/a+'px'});
+   el('crop').width=c.w;
+   el('crop').height=c.h/2;
+   el('magnified').setAttribute('viewBox','0 '+c.h/2+' '+c.w+' '+c.h/2);
+   syncCrop();
+ }
+}
+new ResizeObserver(adjust).observe(document.querySelector('.stage'));
+const fmt=(ms)=>(ms/1000).toFixed(3);
+const original=()=>mode==='original';
+const state=j=>old?(j>=c.start?'missing':c.raw[j]?'observed':'invisible'):c.status[j];
+const hints=()=>c.auto.filter(r=>!r.H&&r.raw_lines?.length&&r.frame_index===r.reference_frame);
+const defaultMode=()=>c.assist.length&&c.key!=='A'?'assist':'auto';
+const extraAt=j=>mode==='assist'&&c.extra.length&&j>=c.extra[0].frame_index;
+const projection=j=>original()?null:(extraAt(j)?c.extra:c[mode]).find(o=>j>=o.frame_index&&j<=o.end_index);
+function coverage(){
+ const marks=c.pts.map((_,j)=>projection(j)?.H);
+ el('coverage').innerHTML=marks.map(valid=>'<i style="background:'+(valid?'#a5e6c8':'#37403e')+'"></i>').join('');
+}
+function layer(id){
+ mode=id;
+ coverage();
+ draw();
+}
+function bar(){
+ el('ribbon').innerHTML=c.pts.map((p,j)=>'<i style="background:'+colors[state(j)]+'"></i>').join('')+'<b id="mark" style="left:'+100*c.start/c.pts.length+'%"></b>';
+ const s=old?c.stats.parts[0]:c.stats.summary;
+ el('counts').textContent=(old?'旧版 ':'展示窗 ')+'已算 '+s.n+' / '+c.pts.length+' 帧 · 原始候选 '+s.raw+' · 未检出 '+(s.n-s.raw)+' · 筛除 '+(old?0:s.raw-s.kept)+' · 人工修正 0';
+}
+function draw(){
+ const stat=state(i),s=c.stats,px=c.raw[i],t=c.pts[i],record=s.checks.find(a=>a.index===i);
+ el('clock').textContent='第 '+(i+1)+' / '+c.pts.length+' 帧　'+(t/c.ticks).toFixed(3)+' 秒　PTS '+t+' × 1/'+c.ticks;
+ el('timeline').value=i;
+ const r=projection(i);
+ const paths=lines=>lines.map(([a,b])=>'M'+a.join(' ')+'L'+b.join(' ')).join('');
+ const path=(d,color,dash='')=>'<path fill="none" stroke="'+color+'" vector-effect="non-scaling-stroke" stroke-width="2" stroke-dasharray="'+dash+'" d="'+d+'"/>';
+ const size=Math.hypot(c.w,c.h);
+ const circle=(p,color,k,dash='')=>'<circle fill="none" stroke="'+color+'" stroke-width="2" stroke-dasharray="'+dash+'" vector-effect="non-scaling-stroke" cx="'+p[0]+'" cy="'+p[1]+'" r="'+size*k+'"/>';
+ let html='';
+ if(r?.H){
+    html+=path(paths(r.inferred_lines),'#ffce58','6 5')+path(paths(r.visible_lines),'#54eeff');
+    el('field').setAttribute('d','M0 0H100V220H0Z M'+r.coverage.map(p=>p[0]*100+','+(1-p[1])*220).join('L')+'Z');
+ }else{
+    el('field').removeAttribute('d');
+    if(mode==='auto'&&r?.raw_lines?.length&&r.reference_frame===i)html+=path(paths(r.raw_lines),'#c396ff');
+ }
+ el('plan').classList.toggle('off',!r?.H);
+ el('plane').textContent=original()?'原片':r?.H?(r.local_only?'仅局部 · 斜纹为画外':'斜纹为画外'):'无可靠投影';
+ const count=s[mode]+(mode==='assist'&&s.extra?' + '+s.extra:'');
+ el('line').textContent=r?r.reason+' · '+count+' / '+c.pts.length+' 帧有投影':'已隐藏叠加';
+ el('active').dataset.off=String(!r?.H);
+ el('active').textContent=original()?'当前展示原片':!r?.H?'本帧无可靠映射，可回到首帧划线':
+    mode==='auto'?'自动定位 · 未验标':extraAt(i)?'二次人工校正 · 仅局部':'人工四点辅助';
+ if(!original()&&show&&px&&stat!=='missing'){
+    if(stat==='observed'||stat==='jump'||stat==='short')html+=circle(px,colors[stat],.008,stat==='short'?'3 2':'');
+    if(raw)html+=circle(px,'#ff84b0',.013,'4 3');
+ }
+ if(!original()&&check&&record?.reference){
+   const [x,y]=record.reference,a=size*.014;
+   html+=path(paths([[[x-a,y],[x+a,y]],[[x,y-a],[x,y+a]]]),'#a2d5ff');
+ }
+ el('overlay').innerHTML=html;
+ el('overlay').dataset.frame=i;
+ syncCrop();
+ el('state').dataset.status=stat;
+ el('state').style.color=stat==='missing'||stat==='invisible'?'#d1dcda':colors[stat];
+ el('state').textContent=labels[stat]+(stat!=='missing'&&px?' · '+px.map(n=>n.toFixed(1)).join(', ')+' px':'');
+ el('reference').textContent=check&&record&&!original()?record.note+(stat==='missing'?' · 旧版未算':record.distance!==null?' · 目读与原始候选相距 '+record.distance+' px':record.reference?' · 未检出':' · 无法确定球心'):'';
+ for(const id of ['original','auto','assist','ball','raw','check','old']){
+    const value=({ball:show&&!original(),raw:raw&&show&&!original(),check:check&&!original(),old})[id]??mode===id;
+    el(id).setAttribute('aria-pressed',String(value));
+ }
+ el('prev').disabled=i===0;el('next').disabled=i===c.pts.length-1;
+}
+function seek(j){
+ if(!v.readyState)return;
+ const target=Math.min(c.pts.length-1,Math.max(0,j));
+ // Browsers may omit a presentation callback when the same frame is requested twice.
+ if(target===i&&v.paused&&!v.seeking&&el('overlay').style.visibility!=='hidden'){
+    draw();
+    return;
+ }
+ epoch++;v.pause();i=target;
+ const p=c.pts[i],next=c.pts[i+1]??p+(p-c.pts[i-1]);
+ // Seek just inside the sample. The last VFR sample can be shorter than its predecessor.
+ const id=epoch,pts=p/c.ticks;
+ const step=Math.min(.001,(next-p)/c.ticks*.05);
+ function locate(attempt){
+   if(id!==epoch)return;
+   present(false);
+   const time=pts+step*[1,.25,2][attempt];
+   v.requestVideoFrameCallback((_,m)=>{
+     if(id!==epoch)return;
+     if(Math.abs(m.mediaTime*c.ticks-p)<.51){
+       present(true);
+     }else if(attempt<2)locate(attempt+1);
+     else el('line').textContent='浏览器未呈现目标帧，已隐藏叠加。请逐帧核对。';
+   });
+   v.currentTime=time;
+ }
+ locate(0);
+ draw();
+}
+function load(j){
+ epoch++;v.pause();c=clips[j];i=0;mode=defaultMode();show=c.key!=='D';old=check=raw=false;
+ Array.from(el('tabs').children).forEach((b,k)=>b.setAttribute('aria-pressed',String(j===k)));
+ el('timeline').max=c.pts.length-1;
+ el('note').textContent=c.key==='D'?
+  '首帧人工四点辅助在前 1.217 秒内可用 67 帧，部分帧失效。4.167–4.317 秒二次人工校正恢复 10 帧。横摇失效处停止划线。球点误检较多，默认关闭。':c.note;
+ el('credit').textContent=c.source+'　·　仅限本机非商业研究，请勿外发';
+ el('reanchor').hidden=!c.extra.length;el('assist').disabled=!c.assist.length;el('hints').disabled=!hints().length;
+ el('time').textContent='展示窗 0–'+fmt(c.stats.summary.ms[1])+' 秒，原文件 '+c.stats.source_frames+' 帧。原先计算 '+c.stats.old_s+' 秒，本次补算 '+c.stats.new_s+' 秒。触球提名 '+c.stats.contacts.length+' 处。';
+ el('parts').textContent=c.stats.parts.map(p=>fmt(p.ms[0])+'–'+fmt(p.ms[1])+' 秒，'+p.n+' 帧中有 '+p.raw+' 个候选，筛后 '+p.kept+' 个').join('　/　');
+ el('readings').textContent='目读抽帧';
+ for(const d of c.stats.checks){
+   const b=document.createElement('button');
+   b.textContent=fmt(c.pts[d.index]*1000/c.ticks)+' s'+(d.distance!==null?' · '+d.distance.toFixed(1)+' px':d.reference?' · 漏检':' · 未定');
+   b.onclick=()=>{if(original())layer(defaultMode());show=true;check=true;raw=true;old=false;bar();seek(d.index)};
+   el('readings').append(b);
+ }
+ el('overlay').setAttribute('viewBox','0 0 '+c.w+' '+c.h);
+ present(false);
+ const id=epoch;
+ v.src='media/'+c.key;
+ v.requestVideoFrameCallback((_,m)=>{
+    if(id===epoch&&Math.abs(m.mediaTime*c.ticks-c.pts[0])<.51)present(true);
+ });
+ v.playbackRate=+el('rate').value;bar();coverage();draw();
+}
+function tick(id,t){
+ if(id!==epoch||v.paused)return;
+ const index=c.pts.findLastIndex(p=>p<=t*c.ticks+.5);
+ if(index>=c.pts.length-1){seek(c.pts.length-1);return}
+ i=Math.max(0,index);el('overlay').style.visibility='';draw();
+ v.requestVideoFrameCallback((_,m)=>tick(id,m.mediaTime));
+}
+v.onloadedmetadata=adjust;
+v.onloadeddata=syncCrop;
+v.onseeked=syncCrop;
+v.onplay=()=>{el('start').textContent='暂停';const id=++epoch;v.requestVideoFrameCallback((_,m)=>tick(id,m.mediaTime))};
+v.onpause=()=>{el('start').textContent='播放'};
+v.onended=()=>seek(c.pts.length-1);
+v.onerror=()=>{present(false);el('line').textContent='无法读取原录像，请检查本机示例包并用 Edge 打开。'};
+el('start').onclick=()=>{if(v.paused){if(i===c.pts.length-1)seek(0);v.play().catch(e=>{if(e.name!=='AbortError')el('line').textContent='播放受限，请使用本机 Edge。'})}else v.pause()};
+el('prev').onclick=()=>seek(i-1);el('next').onclick=()=>seek(i+1);
+el('timeline').oninput=e=>seek(+e.target.value);
+el('resume').onclick=()=>seek(c.start);el('mid').onclick=()=>seek(Math.floor(c.pts.length/2));el('end').onclick=()=>seek(c.pts.length-1);
+el('rate').onchange=()=>v.playbackRate=+el('rate').value;
+for(const id of ['original','auto','assist'])el(id).onclick=()=>layer(id);
+el('first').onclick=()=>{layer(defaultMode());seek(0)};
+el('reanchor').onclick=()=>{layer('assist');seek(c.extra[0].frame_index)};
+el('hints').onclick=()=>{layer('auto');const list=hints();seek((list.find(r=>r.frame_index>i)??list[0]).frame_index)};
+el('ball').onclick=()=>{if(original()){layer(defaultMode());show=true}else show=!show;draw()};
+el('raw').onclick=()=>{raw=!(raw&&show&&!original());if(original())layer(defaultMode());show=true;draw()};
+el('check').onclick=()=>{check=!(check&&!original());if(original())layer(defaultMode());draw()};
+el('old').onclick=()=>{old=!old;bar();draw()};
+document.addEventListener('keydown',e=>{
+ if(e.target.matches('input,select'))return;
+ if(e.key==='ArrowLeft'||e.key==='ArrowRight'){e.preventDefault();seek(i+(e.key==='ArrowLeft'?-1:1))}
+});
+clips.forEach((s,j)=>{
+ const b=document.createElement('button'),label=document.createElement('span');
+ b.textContent=s.key==='A'?'高位后场':s.name;
+ label.textContent=s.key==='A'?'自动定位':s.key==='D'?'局部划线':'四点辅助';
+ b.append(label);
+ b.onclick=()=>load(j);
+ el('tabs').append(b);
+});
+const requested=new URLSearchParams(location.search).get('clip')??'D';
+load(Math.max(0,clips.findIndex(s=>s.key===requested)));
+</script>
+</body>
+</html>

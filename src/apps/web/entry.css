@@ -54,7 +54,7 @@
 .entry {
   width: min(1112px, 100% - 8vw);
   margin-inline: auto;
-  padding-block: clamp(36px, 11vh, 128px) 64px;
+  padding-block: clamp(24px, 6vh, 88px) 64px;
   display: grid;
   grid-template: "cover form" minmax(0, 1fr) "examples form" auto / minmax(0, 1.27fr) minmax(360px, 1fr);
   gap: 20px clamp(24px, 3.2vw, 48px);
@@ -90,10 +90,19 @@
   background: url("./shuttle.webp") center 48% / cover;
   filter: hue-rotate(-55deg) saturate(.55);
 }
-.entry-overview::after { background: linear-gradient(90deg, #051b1266, transparent 65%); }
+.entry-overview::after { background: linear-gradient(90deg, #031610b8, #061a1366 50%, transparent 82%); }
 .entry-overview p:first-child { display: flex; align-items: center; gap: 8px; font-size: .94rem; font-weight: 500; color: #f5f6f0; }
 .entry-overview h1 { font-size: clamp(2.4rem, 3.75vw, 3.6rem); font-weight: 700; line-height: 1.22; letter-spacing: -.04em; margin: 12px 0 16px; }
-.entry-overview p:last-child { font-size: clamp(.94rem, 1.2vw, 1.125rem); line-height: 1.7; color: #f5f6f0; }
+.demo-features { font-size: clamp(.94rem, 1.2vw, 1.08rem); line-height: 1.7; color: #f5f6f0; text-shadow: 0 1px 5px #000; }
+.demo-start { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; margin-top: 22px; }
+.demo-start button, .demo-start a, .clean-examples a { display: inline-flex; align-items: center; justify-content: center; gap: 8px; font-weight: 600; text-decoration: none; min-height: 44px; }
+.demo-start button { color: #10281d; background: #b6edcc; border-radius: 12px; }
+.demo-start button:hover:not(:disabled) { background: #d1f8df; }
+.demo-start button span { border-left: 1px solid #33674766; padding-left: 8px; color: #346147; font-size: .8rem; }
+.demo-start a { display: none; color: #fff; font-size: .9rem; }
+.clean-examples { padding: 18px 24px 10px; }
+.clean-examples p { margin-top: 4px; color: var(--muted); font-size: .9rem; }
+.clean-examples a:hover, .demo-start a:hover { text-decoration: underline; }
 /* Large text can extend past the dark half of the photograph. */
 @container cover (width < 15rem) {
   .entry-overview::after { background: #061a13b8; }
@@ -128,12 +137,12 @@
 .entry-hint { display: flex; align-items: center; justify-content: center; gap: 7px; color: var(--muted); font-size: .855rem; margin-top: 16px; }
 .entry .error { margin-top: 14px; font-size: .9375rem; }
 .example-entry { grid-area: examples; padding: 2px 0; }
-.example-entry button, .recent-room {
+.example-entry button, .example-entry .gallery-link, .recent-room {
   --indent: 88px;
   display: flex;
   align-items: center;
   width: 100%;
-  padding: 18px 24px;
+  padding: 14px 24px;
   gap: 16px;
   position: relative;
   border: none;
@@ -141,10 +150,11 @@
   background: transparent;
   text-align: left;
 }
-.example-entry button:first-child, .recent-room:first-child { border-radius: var(--radius) var(--radius) 0 0; }
-.example-entry button:last-of-type, .recent-room:last-child { border-bottom-left-radius: var(--radius); border-bottom-right-radius: var(--radius); }
-.example-entry button:hover:not(:disabled), .recent-room:hover:not(:disabled), .home .icon-button:hover { background: var(--hover); }
-.example-entry button + button::before, .recent-room + .recent-room::before {
+.example-entry .gallery-link { color: var(--text); text-decoration: none; }
+.example-entry > :first-child, .recent-room:first-child { border-top-left-radius: var(--radius); border-top-right-radius: var(--radius); }
+.example-entry > :last-child, .recent-room:last-child { border-bottom-left-radius: var(--radius); border-bottom-right-radius: var(--radius); }
+.example-entry button:hover:not(:disabled), .example-entry .gallery-link:hover, .recent-room:hover:not(:disabled), .home .icon-button:hover { background: var(--hover); }
+.example-entry button + :is(button,.gallery-link)::before, .recent-room + .recent-room::before {
   content: "";
   position: absolute;
   top: 0;
@@ -155,8 +165,8 @@
 .example-icon { display: grid; flex: none; place-items: center; width: 48px; height: 48px; border-radius: 14px; background: var(--example); color: var(--example-ink); }
 .example-entry strong, .recent-room strong { font-size: 1.05rem; font-weight: 600; }
 .example-entry small, .recent-room small { display: block; color: var(--muted); font-size: .89rem; margin-top: 3px; font-weight: 400; }
-.example-entry button > .icon, .recent-room small { margin-left: auto; }
-.example-entry button > .icon, .recent-room > .icon { color: var(--muted); }
+.example-entry > :is(button,a) > .icon, .recent-room small { margin-left: auto; }
+.example-entry > :is(button,a) > .icon, .recent-room > .icon { color: var(--muted); }
 .example-entry .retry-examples { padding: 12px 18px; min-height: 44px; color: var(--accent); font-weight: 600; }
 .example-entry .error { margin: 16px 18px 4px; }
 .example-entry .example-help summary { padding-block: 10px; }
@@ -169,12 +179,13 @@
 @media (max-width: 1060px) {
   .entry { grid-template-columns: minmax(0, 1.1fr) minmax(350px, 1fr); }
   .entry-overview::before { background-position: 45% 50%; }
-  .example-entry button { --indent: 72px; gap: 12px; padding: 16px; }
+  .example-entry button, .example-entry .gallery-link { --indent: 72px; gap: 12px; padding: 14px 16px; }
   .example-icon { width: 44px; height: 44px; }
 }
 @media (max-width: 850px) {
   .entry { grid-template: "cover" auto "form" auto "examples" auto / minmax(0, 1fr); width: min(580px, 100% - 32px); gap: 16px; padding-block: 24px 40px; }
   .entry-overview { min-height: 0; padding-block: 36px; }
+  .demo-start a { display: inline-flex; }
   .entry .segments button { min-height: 44px; }
   .entry .segments { margin-block-end: 22px; }
   .entry-form .form-stack { gap: 16px; margin-bottom: 22px; }
@@ -185,10 +196,14 @@
   .home .topbar { min-height: 60px; padding: 8px 8px 8px 16px; gap: 6px; }
   .home .topbar-actions { gap: 4px; }
   .entry { padding-top: 16px; }
-  .entry-overview { padding: 8vw 6vw; }
+  .entry-overview { padding: 16px 6vw; }
   .entry-overview h1 { font-size: clamp(1.5rem, 8vw, 2.25rem); margin: 6px 0 0; }
   .entry-overview p:first-child { font-size: .875rem; }
-  .entry-overview p:last-child { display: none; }
+  .entry-overview p:first-child { display: none; }
+  .entry-overview h1 { margin-top: 0; }
+  .demo-features { font-size: .84rem; }
+  .demo-start { margin-top: 10px; }
+  .demo-start button { padding: 6px 10px; }
   .entry .field-pair { gap: 8px; }
   .example-entry small { font-size: .84rem; }
   .entry-hint { font-size: .8125rem; }

@@ -215,6 +215,9 @@ def create_app(data_dir=None):
         return state, store.member(db, bearer(authorization), state["room_id"])
 
     register_analysis(api, analysis, lookup)
+    if not clean:
+        from src.apps.server.showcase import router as showcase
+        api.include_router(showcase, prefix="/api/v1/showcase")
 
     @api.get("/api/v1/health")
     def health():
