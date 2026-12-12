@@ -65,6 +65,19 @@ test("实拍第七拍切换机位不跳帧，改色仅作用于该拍，播放�
   await jump(7);
   await expect(scene).toHaveAttribute("data-color","#ff574a");
   await expect.poll(at).toBeCloseTo(seconds,2);
+  await button(page,"返回俯视图").click();
+  const plan=page.locator(".court-template .cf-plan");
+  await expect(plan).toHaveAttribute("data-frame",frame!);
+  await expect(plan.locator("circle")).toHaveAttribute("fill","#ff574a");
+  await expect(plan).toHaveCSS("pointer-events","none");
+  await page.getByLabel("视频时间轴").fill("6073");
+  await expect(plan).toHaveAttribute("data-frame","182");
+  await expect(page.getByTestId("court-player")).toHaveCount(4);
+  await expect(page.getByTestId("court-player").first()).toHaveAttribute("data-frame-id",/:182$/);
+  await expect(page.locator("canvas.court-trail")).toBeVisible();
+  await page.locator(".workspace-grid").screenshot({path:info.outputPath("r19-combined.png")});
+  await jump(7);
+  await expect(scene).toHaveAttribute("data-frame",frame!);
   await page.setViewportSize({width:390,height:844});
   await expect(scene).toBeVisible();
   await expect.poll(()=>page.locator(".cf-shots").evaluate(strip=>{
