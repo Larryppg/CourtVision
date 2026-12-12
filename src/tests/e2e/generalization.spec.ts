@@ -24,9 +24,9 @@ test.beforeEach(async ({request})=>{
   expect((await (await request.get("/api/v1/health")).json()).features).toMatchObject({clean_analysis:true,vision:true,ball_track:true});
 });
 
-test("竖屏缺角局部补线，镜头横移即停，不投射画外人员",async({page},info)=>{
+test("竖屏缺角局部补线，小幅移位重定位、横摇失效即停，不投射画外人员",async({page},info)=>{
   await upload(page,root+"sources/bandung-preview.mp4","aisyah Bandung CC BY-NC-ND 4.0 仅本机");
-  await page.getByLabel("场线终点").fill("1000");
+  await page.getByLabel("场线终点").fill("2000");
   await button(page,"分析场线").click();
   await expect(page.locator(".court-lines")).toContainText("分析完成");
   const overlay=page.locator(".court-lines-video");
@@ -46,10 +46,118 @@ test("竖屏缺角局部补线，镜头横移即停，不投射画外人员",asy
   await expect(page.getByTestId("court-player")).toHaveCount(0);
   await page.locator(".workspace-grid").screenshot({path:info.outputPath("D-local-only.png")});
   await page.getByLabel("视频时间轴").fill("500");
+  await expect(overlay).toHaveAttribute("data-frame","30");
+  await page.getByLabel("视频时间轴").fill("1500");
   await expect(overlay).toHaveCount(0);
   await expect(page.locator(".court-lines-plan")).toHaveCount(0);
   await expect(page.locator(".court-lines")).toContainText(/已停止|重新定位|不足|不可用/);
+  // A new orientation in the same pan is a separate manual operation.
+  await page.getByLabel("视频时间轴").fill("4167");
+  await button(page,"四点校正").click();
+  await expect(page.locator(".court-lines-edit")).toContainText("第 251 帧");
+  const later=JSON.parse(readFileSync("local-data/gen-2/lines/D-recapture/controls-250.json","utf8")).points;
+  const box=(await pick.boundingBox())!;
+  for(const [i,option] of [6,23,2,15].entries()){
+    await page.getByLabel("下一个交点").selectOption(String(option));
+    const [x,y]=later[i].pixel;
+    await pick.click({position:{x:x*box.width/270,y:y*box.height/480}});
+  }
+  await button(page,"应用校正").click();
+  await expect(overlay).toHaveAttribute("data-frame","250",{timeout:35000});
+  await page.locator(".workspace-grid").screenshot({path:info.outputPath("D-reanchor.png")});
+  await page.getByLabel("视频时间轴").fill("4333");
+  await expect(overlay).toHaveCount(0);
+  await page.getByLabel("视频时间轴").fill("500");
+  await expect(overlay).toHaveAttribute("data-frame","30");
 });
+
+test("低机位固定高亮回归，保留原始误检、短跳与人工更正",async({page},info)=>{
+  test.setTimeout(300000);
+  await upload(page,root+"sources/mewturn-679930610.406636.mp4","mewturn CC BY-NC-ND 4.0");
+  await page.getByLabel("球检测终点").fill("2000");
+  await button(page,"开始球检测").click();
+  const job=page.locator(".shuttle-job"),current=page.getByTestId("ball-track-current");
+  await expect(job).toHaveAttribute("data-status","SUCCEEDED",{timeout:245000});
+  await expect(page.getByTestId("shuttle-coverage")).toContainText("已计算 61 / 2327 帧");
+  await page.getByLabel("视频时间轴").fill("1500");
+  await expect(current).toHaveAttribute("data-frame-index","45");
+  await expect(current).toContainText("可能是固定背景");
+  await expect(page.getByTestId("ball-track-overlay")).toHaveCount(0);
+  await button(page,"对照原始球点").click();
+  await expect(page.getByTestId("ball-original")).toHaveAttribute("data-frame-index","45");
+  await page.locator(".workspace-grid").screenshot({path:info.outputPath("B-reflection.png")});
+  await button(page,"关闭原始球点对照").click();
+  await page.getByLabel("视频时间轴").fill("33");
+  await expect(page.getByTestId("ball-review-hint")).toBeVisible();
+  await expect(page.getByTestId("ball-track-overlay")).toHaveCount(0);
+  await page.getByLabel("视频时间轴").fill("1500");
+  await expect(current).toHaveAttribute("data-frame-index","45");
+  await button(page,"更正当前帧球点").click();
+  const pick=page.getByLabel("在录像上更正球点"),size=(await pick.boundingBox())!;
+  await pick.click({position:{x:629*size.width/960,y:265*size.height/540}});
+  await expect(current).toContainText("人工更正");
+  await expect(current).toContainText("原始候选");
+  await expect(page.getByTestId("ball-track-overlay")).toHaveAttribute("data-source","manual");
+  await button(page,"还原当前帧模型结果").click();
+  await expect(current).toContainText("可能是固定背景");
+  await page.getByLabel("视频时间轴").fill("6000");
+  await expect(current).toContainText("未计算");
+});
+
+test("续算跨越两处缺口，重开保持校正和覆盖，侧拍尾帧有明确状态",async({page},info)=>{
+  test.setTimeout(320000);
+  await upload(page,root+"sources/C-helmond-P1249-1324.mp4","Polygoon-Profilti / Beeld en Geluid CC BY-SA 3.0 NL");
+  const coverage=page.getByTestId("shuttle-coverage"), current=page.getByTestId("ball-track-current");
+  await expect(page.getByLabel("球检测终点")).toHaveValue("3040");
+  await page.getByLabel("球检测起点").fill("1000");
+  await page.getByLabel("球检测终点").fill("1120");
+  await button(page,"开始球检测").click();
+  await expect(coverage).toContainText("已计算 4 / 76 帧",{timeout:40000});
+  await expect(current).toContainText("未计算");
+  await page.getByLabel("视频时间轴").fill("1040");
+  await expect(current).toHaveAttribute("data-frame-index","26");
+  await button(page,"标记当前帧不可见").click();
+  await expect(current).toContainText("人工标记不可见");
+  await button(page,"继续计算全片剩余 72 帧").click();
+  await expect(button(page,"取消球检测")).toBeVisible();
+  await page.reload();
+  await expect(coverage).toContainText("已计算 76 / 76 帧",{timeout:250000});
+  await expect(coverage).toContainText("人工修正 1");
+  await expect(page.locator(".shuttle-job")).toContainText("已保存 72 帧");
+  await page.getByLabel("视频时间轴").fill("1040");
+  await expect(current).toContainText("人工标记不可见");
+  await page.getByLabel("视频时间轴").fill("3000");
+  await expect(current).toHaveAttribute("data-frame-index","75");
+  await expect(current).toContainText(/模型未检出|模型候选|已筛除/);
+  await expect(current).not.toContainText("未计算");
+  await expect(current).toContainText("连续证据不足");
+  await expect(page.getByTestId("ball-track-overlay").locator("polyline")).toHaveCount(0);
+  await coverage.screenshot({path:info.outputPath("continued.png")});
+});
+
+for(const [label,file,indices,w,h,time,last] of [
+  ["B","mewturn-679930610.406636.mp4",[19,5,7,23],960,540,6000,180],
+  ["C3","C-fuzhou-F560-679.mp4",[8,26,5,23],1920,1080,4760,119],
+] as const){
+  test(label+" 机位移位后四点补线保持到实测末帧",async({page},info)=>{
+    await upload(page,root+"sources/"+file,label==="B"?"mewturn CC BY-NC-ND 4.0":"中国新闻网 CC BY 3.0");
+    await page.getByLabel("场线终点").fill(String(Math.min(time+40,6000)));
+    await button(page,"四点校正").click();
+    const pick=page.locator(".court-lines-pick"),size=(await pick.boundingBox())!;
+    const pts=JSON.parse(readFileSync(root+"manual/"+label+".json","utf8")).points;
+    for(const [i,option] of indices.entries()){
+      await page.getByLabel("下一个交点").selectOption(String(option));
+      const [x,y]=pts[i].pixel;
+      await pick.click({position:{x:x*size.width/w,y:y*size.height/h}});
+    }
+    await button(page,"应用校正").click();
+    await expect(page.locator(".court-lines")).toContainText("分析完成",{timeout:35000});
+    await page.getByLabel("视频时间轴").fill(String(time));
+    await expect(page.locator(".court-lines-video")).toHaveAttribute("data-frame",String(last));
+    await expect(page.locator(".court-lines-video")).toHaveAttribute("data-source","manual");
+    await page.locator(".workspace-grid").screenshot({path:info.outputPath(label+"-end.png")});
+  });
+}
 
 for(const [name,file,source,aspect] of [
   ["低机位遮挡","mewturn-679930610.406636.mp4","mewturn CC BY-NC-ND 4.0 仅本机",16/9],
@@ -65,6 +173,11 @@ for(const [name,file,source,aspect] of [
     const box=(await page.locator(".video-picture").boundingBox())!;
     expect(box.width/box.height).toBeCloseTo(aspect,2);
     await page.locator(".workspace-grid").screenshot({path:info.outputPath("empty.png")});
+    await button(page,"查看局部亮纹").click();
+    await expect(page.locator(".court-clues")).toBeVisible();
+    await expect(page.locator(".court-lines-plan")).toHaveCount(0);
+    await button(page,"下一帧").click();
+    await expect(page.locator(".court-clues")).toHaveCount(0);
     await button(page,"四点校正").click();
     await expect(page.locator(".court-lines-pick")).toBeVisible();
     await button(page,"下一帧").click();
@@ -182,4 +295,15 @@ test("已用 R10 从零上传，本地整窗推理、触球修订、拒绝、补
   await button(page,"取消球检测").click();
   await expect(page.locator(".shuttle-job")).toHaveAttribute("data-status","CANCELED");
   await expect(page.locator(".shuttle-review")).toContainText("复核 v2");
+  await page.reload();
+  await button(page,"定位候选原帧").click();
+  await expect(current).toHaveAttribute("data-frame-index","109");
+  await button(page,"标记当前帧不可见").click();
+  await expect(page.locator(".shuttle-review")).toContainText("历史复核");
+  await expect(page.locator(".shuttle-review")).toContainText("复核 v2 · 已确认");
+  await button(page,"拒绝候选").click();
+  await expect(page.locator(".shuttle-review")).toContainText("复核 v3 · 已拒绝");
+  await button(page,"还原当前帧模型结果").click();
+  await expect(page.locator(".shuttle-review")).not.toContainText("历史复核");
+  await expect(page.locator(".shuttle-review")).toContainText("复核 v3 · 已拒绝");
 });

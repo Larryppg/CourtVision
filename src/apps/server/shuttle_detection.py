@@ -27,7 +27,8 @@ def available() -> bool:
         return False
 
 
-def detect(path, record, frames, *, start_ms=0, end_ms=None, progress=None, cancelled=None, threads=4):
+def detect(path, record, frames, *, start_ms=0, end_ms=None, progress=None, cancelled=None, threads=4,
+           selected=None, checkpoint=None):
     """Generate an importable v1 bundle. MediaProvider owns the complete verified frame table."""
     try:
         from src.plugins.vision import shuttle
@@ -68,6 +69,11 @@ def detect(path, record, frames, *, start_ms=0, end_ms=None, progress=None, canc
             last = i
     if first is None:
         raise ValueError("所选区间没有展示帧")
+    if selected is not None:
+        if (not selected or selected[0]<first or selected[-1]>last or
+                any(i>=j for i,j in zip(selected,selected[1:]))):
+            raise ValueError("续算帧序越界、重复或倒序")
+        first,last=selected[0],selected[-1]
     try:
         digest = shuttle.sha(path)
         if digest != record["provenance"]["sha256"]:
@@ -75,7 +81,8 @@ def detect(path, record, frames, *, start_ms=0, end_ms=None, progress=None, canc
         source = dict(sha256=digest, width_px=media["width_px"], height_px=media["height_px"],
                       rotation=rotation, time_base_num=num, time_base_den=den, pts=pts)
         return shuttle.infer(path, source, first, last, weights=WEIGHTS, runtime_dir=RUNTIME,
-                             threads=threads, progress=progress, cancelled=cancelled)
+                             threads=threads, progress=progress, cancelled=cancelled,
+                             selected=selected, checkpoint=checkpoint)
     except (CancelledError, ValueError):
         raise
     except Exception as exc:

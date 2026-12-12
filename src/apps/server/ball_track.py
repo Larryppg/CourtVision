@@ -171,13 +171,64 @@ def review_frame(store, db, state, actor, index, body):
     changed(store, db, state)
 
 
+def load_bundle(db, state):
+    pointer = state["ball_track"]
+    saved = db.execute("SELECT payload FROM ball_imports WHERE id=? AND room_id=?",
+                       (pointer["id"], state["room_id"])).fetchone()
+    if not saved or hashlib.sha256(saved["payload"].encode()).hexdigest() != pointer["digest"]:
+        raise invalid("原有球点校验失败，已停止续算")
+    bundle = json.loads(saved["payload"])
+    if pointer.get("local"):
+        seen = {r["frame_id"] for r in bundle["results"]}
+        for segment in db.execute("SELECT digest,payload FROM ball_segments WHERE track_id=? ORDER BY first_index",
+                                  (pointer["id"],)):
+            if hashlib.sha256(segment["payload"].encode()).hexdigest() != segment["digest"]:
+                raise invalid("续算段校验失败")
+            for r in json.loads(segment["payload"]):
+                if r["frame_id"] in seen:
+                    raise invalid("续算段和原始记录重叠")
+                seen.add(r["frame_id"])
+                bundle["results"].append(r)
+        bundle["results"].sort(key=lambda r:r["frame_id"])
+    return bundle
+
+
+def append_segment(store,db,state,actor,bundle,frames,track_id):
+    """Add immutable raw detections without replacing the room's track or reviews."""
+    previous = state.get("ball_track")
+    if (previous or {}).get("id") != track_id:
+        raise stale()
+    if not previous:
+        body=ImportRequest(bundle=bundle,base_rev=state.get("ball_track_revision",0))
+        import_bundle(store,db,state,actor,body,frames,local=True)
+        state["ball_track"]["local"]=True
+        store.save(db,state)
+        return state["ball_track"]["id"]
+    if not previous.get("local"):
+        raise invalid("外部球路包不能与本机续算结果混用")
+    locate(store,state["media"],frames,bundle.source,local=True)
+    prior=load_bundle(db,state)
+    if prior["model"]!=bundle.model.model_dump() or prior["source"]!=bundle.source.model_dump():
+        raise invalid("原片、模型或处理方式已改变，保留原有数据并停止续算")
+    known={r["frame_id"] for r in prior["results"]}
+    for r in bundle.results:
+        if r.frame_id in known or r.frame_id>=len(frames):
+            raise invalid("已有原始球点或帧序越界，未写入")
+        known.add(r.frame_id)
+        if r.track.visible:
+            check_pixel(r.track.ball_xy,state["media"]["public"])
+    raw=encode([r.model_dump(exclude_none=True) for r in bundle.results])
+    db.execute("INSERT INTO ball_segments(track_id,first_index,actor_id,digest,payload) VALUES(?,?,?,?,?)",
+               (track_id,bundle.results[0].frame_id,actor,hashlib.sha256(raw.encode()).hexdigest(),raw))
+    changed(store,db,state)
+    return track_id
+
+
 def read_track(db, state, frames):
     pointer = state.get("ball_track")
     if not pointer:
         return None
-    saved = db.execute("SELECT payload FROM ball_imports WHERE id=? AND room_id=?",
-                       (pointer["id"], state["room_id"])).fetchone()
-    bundle = json.loads(saved["payload"])
+    bundle = load_bundle(db,state)
     raw = {r["frame_id"]: r["track"] for r in bundle["results"]}
     start, end = pointer["start"], pointer["start"] + pointer["count"]
     reviews = {r["frame_index"]: r for r in db.execute("""
@@ -201,6 +252,18 @@ def read_track(db, state, frames):
                          correction_rev=edit["rev"] if edit else 0,
                          correction_actor_id=edit["actor_id"] if edit else None,
                          correction_track_id=edit["track_id"] if edit else None))
-    return dict(id=pointer["id"], rev=state["ball_track_revision"], model=bundle["model"],
+    digest = pointer["digest"]
+    if pointer.get("local"):
+        from src.plugins.vision.shuttle_quality import flag_kind, quality_flags, short_observations
+        media=state["media"]["public"]
+        flags=quality_flags(rows,frames,width=media["width_px"],height=media["height_px"])
+        for row in rows:
+            reason=flags.get(row["frame_index"])
+            if reason and row["source"]=="model":
+                row.update(pixel=None,state="filtered",filter_reason=reason,filter_kind=flag_kind(reason))
+        for index in short_observations(rows,frames,width=media["width_px"],height=media["height_px"]):
+            rows[index-start]["short_run"]=True
+        digest = hashlib.sha256(encode(bundle).encode()).hexdigest()
+    return dict(id=pointer["id"], rev=state["ball_track_revision"], model=bundle["model"],local=bool(pointer.get("local")),
                 source_sha256=bundle["source"]["sha256"], source_time_base_num=bundle["source"]["time_base_num"],
-                source_time_base_den=bundle["source"]["time_base_den"], bundle_sha256=pointer["digest"], rows=rows)
+                source_time_base_den=bundle["source"]["time_base_den"], bundle_sha256=digest, rows=rows)

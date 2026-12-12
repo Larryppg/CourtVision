@@ -22,6 +22,7 @@ interface Range {
   status: "candidate" | "manual" | "unavailable"; reason: string;
   H: number[][] | null; coverage: Point[];
   visible_lines: Segment[]; inferred_lines: Segment[];
+  raw_lines?: Segment[]; registered?:boolean;
 }
 const jobLabel = { QUEUED: "排队中", RUNNING: "正在分析", SUCCEEDED: "分析完成", CANCELED: "已取消", FAILED: "分析失败" };
 interface Result {
@@ -101,6 +102,10 @@ function CourtPanel({ roomPath, token, snapshot, frame, overlay, planMount, lock
   const canPick = host && data?.ready && !locked && !playing && !active && !!frame && !!overlay;
   const picking = canPick && draft && draft.frame.frame_id === frame?.frame_id;
   const visible = !draft && show && range?.H && range.status !== "unavailable";
+  const [showEvidence,setShowEvidence]=useState(false);
+  const hints=data?.ranges.filter(r=>!r.H && r.raw_lines?.length && r.reference_frame===r.frame_index) ?? [];
+  const currentHint=showEvidence && !draft && !visible && range && hints.includes(range) && range.reference_frame===frame?.frame_index;
+  const covered=data?.ranges.reduce((n,r)=>n+(r.H?r.end_index-r.frame_index+1:0),0) ?? 0;
 
   useEffect(() => {
     if (busy) return;
@@ -186,10 +191,19 @@ function CourtPanel({ roomPath, token, snapshot, frame, overlay, planMount, lock
       {!data.ready && <p className="muted">本机场线分析未就绪，仍可用原片复盘。</p>}
       {!!data.ranges.length && <>
         <div className="actions">
-          <button disabled={!!draft || !first} onClick={() => setShow(v => !v)}>{show ? "查看原片" : "显示补线"}</button>
+          {first && <button disabled={!!draft} onClick={() => {setShowEvidence(false);setShow(v => !v);}}>{show ? "查看原片" : "显示补线"}</button>}
           {first && <button disabled={locked || !!draft} onClick={() => { setShow(true); jump(first); }}>跳到首个候选</button>}
           <span>{range ? range.reason : "当前帧不在场线分析范围内"}</span>
         </div>
+        <small>有投影 {covered} 帧 · 重新定位 {data.ranges.filter(r=>r.registered).length} 次</small>
+        {!!hints.length && <div className="actions">
+          <button disabled={locked || !!draft} onClick={()=>{
+            const target=hints.find(r=>r.frame_index>(frame?.frame_index??-1))??hints[0];
+            setShowEvidence(true);jump(target);
+          }}>查看局部亮纹</button>
+          {showEvidence && <button onClick={()=>setShowEvidence(false)}>隐藏亮纹</button>}
+          <small>仅在取样帧画出紫色亮纹，可能含网带和背景。请核对后选点。</small>
+        </div>}
         {first && <div className="court-lines-key">
           <span>蓝色实线 · 参考帧线索</span><span>黄色虚线 · 模板推算</span>
           <span>俯视斜纹 · 画面外</span>
@@ -225,6 +239,7 @@ function CourtPanel({ roomPath, token, snapshot, frame, overlay, planMount, lock
           }}>四点校正</button>
         </div> : <div className="court-lines-edit">
           <p>校正第 {draft.frame.frame_index + 1} 帧 · 已选 {draft.picks.length} / 4</p>
+          <small>保留此帧之前的场线。从此帧起按新交点重新定位，超出所选终点的旧投影将停用。</small>
           <small>选好交点名称，再点录像中对应位置。请分散选择，避开遮挡，任意三点不可共线。切换帧或播放会退出。</small>
           {draft.picks.length < 4 && <label>下一个交点<select value={anchor} onChange={e => setAnchor(+e.target.value)}>
             {anchors.map((a, i) => <option key={i} value={i} disabled={draft.picks.some(p => p.anchor === i)}>{a.name}</option>)}
@@ -244,6 +259,10 @@ function CourtPanel({ roomPath, token, snapshot, frame, overlay, planMount, lock
       </>}
       <small>{!host && "仅主控可发起本地分析。"}补线仅供对照，朝向与画外范围待核实，不参与米制标定。</small>
       {visible && frame && overlay && createPortal(<Lines range={range} frame={frame} width={width} height={height} />, overlay)}
+      {currentHint && overlay && createPortal(<svg className="court-lines-video court-clues" data-frame={frame?.frame_index}
+        viewBox={`0 0 ${width} ${height}`} preserveAspectRatio="none" aria-label="局部亮纹，不代表场地">
+        {range.raw_lines!.map(([[x1,y1],[x2,y2]],i)=><line key={i} x1={x1} y1={y1} x2={x2} y2={y2} stroke="#d69fff" vectorEffect="non-scaling-stroke"/>)}
+      </svg>,overlay)}
       {visible && planMount && range.coverage.length >= 3 && createPortal(<Coverage polygon={range.coverage} />, planMount)}
       {picking && draft && overlay && createPortal(<div className="court-lines-pick" onPointerDown={e => e.stopPropagation()} onClick={pick}>
         <span>{draft.picks.length < 4 ? "点选 " + (draft.picks.length + 1) + " · " + anchors[anchor].name : "已选 4 点，请在场线补齐面板应用校正"}</span>

@@ -5,12 +5,13 @@ import { ApiError, request, type Frame, type Media, type Point, type Rally, type
 interface Row {
   frame_id: string; frame_index: number; pts: number; pixel: Point | null; raw_pixel: Point | null;
   source_index:number;source_pts:number;
-  score: number | null; state: "observed" | "missing" | "invisible"; source: "model" | "manual"; correction_rev: number;
+  score: number | null; state: "observed" | "missing" | "invisible" | "filtered"; source: "model" | "manual"; correction_rev: number;
+  raw_state:"observed"|"missing"|"invisible";filter_reason?:string;filter_kind?:string;short_run?:boolean;
 }
 interface BallData {
   enabled: boolean;
   example_available?:boolean;
-  track: null | {id:string;rev:number;source_sha256:string;source_time_base_num:number;source_time_base_den:number;
+  track: null | {id:string;rev:number;local?:boolean;source_sha256:string;source_time_base_num:number;source_time_base_den:number;
     model:{name:string;revision:string;weight_name:string;weight_sha256:string;pipeline:string};rows:Row[]};
 }
 interface Props {
@@ -31,6 +32,7 @@ export function BallTrack({clean,path,token,role,locked,playing,shotPicking,revi
   const [data,setData]=useState<BallData|null>(null);
   const [file,setFile]=useState<File|null>(null);
   const [show,setShow]=useState(true);
+  const [showRaw,setShowRaw]=useState(false);
   const [busy,setBusy]=useState(false);
   const [error,setError]=useState("");
   const [epoch,refresh]=useState(0);
@@ -57,13 +59,18 @@ export function BallTrack({clean,path,token,role,locked,playing,shotPicking,revi
   const row=frame && byIndex.get(frame.frame_index);
   const manual=!!frame && manualFrames.has(frame.frame_id);
   const visible=!!row?.pixel && row.state==="observed" && !manual;
+  const jumpHint=!manual && row?.filter_kind==="jump" && row.state==="filtered";
   const tail:Point[]=[];
-  if(show && visible && row && frame){
+  if(show && visible && row && !row.short_run && frame){
     for(let i=frame.frame_index;i>=Math.max(0,frame.frame_index-9);i--){
       const r=byIndex.get(i);
-      if(i<frame.frame_index && (rallyIds[i]===null ||
+      if(i<frame.frame_index && (rallyIds[i]===null || frames[i+1].pts<=frames[i].pts ||
+        frames[i+1].time_base_den!==frames[i].time_base_den || frames[i+1].time_base_num!==frames[i].time_base_num ||
         (frames[i+1].pts-frames[i].pts)*frames[i].time_base_num*10>frames[i].time_base_den))break;
-      if(!r?.pixel || r.state!=="observed" || r.source!==row.source || manualFrames.has(r.frame_id) || rallyIds[i]!==rallyIds[frame.frame_index])break;
+      if(!r?.pixel || r.short_run || r.state!=="observed" || r.source!==row.source || manualFrames.has(r.frame_id) || rallyIds[i]!==rallyIds[frame.frame_index])break;
+      const newer=tail[0];
+      if(track?.local && row.source==="model" && newer &&
+        Math.hypot(newer[0]-r.pixel[0],newer[1]-r.pixel[1])>.12*Math.hypot(media.width_px,media.height_px))break;
       tail.unshift(r.pixel);
     }
   }
@@ -98,7 +105,8 @@ export function BallTrack({clean,path,token,role,locked,playing,shotPicking,revi
   }
   if(!data?.enabled && !error)return null;
   const stateName=manual?"逐拍人工球点优先":!row?"当前帧无球轨迹数据":row.state==="invisible"
-    ? row.source==="manual"?"人工标记不可见":"模型未检出":row.state==="missing"?"离线结果缺帧":row.source==="manual"?"人工更正":"模型候选";
+    ? row.source==="manual"?"人工标记不可见":"模型未检出":row.state==="filtered"?(jumpHint?"橙圈待复核 · 已筛除连线 · ":"已筛除 · ")+row.filter_reason
+    :row.state==="missing"?(track?.local?"未计算 · 可在本地球检测面板续算":"离线结果缺帧"):row.source==="manual"?"人工更正":"模型候选";
   return <section aria-label="羽毛球轨迹辅助" className="form-stack">
     <h3>羽毛球轨迹辅助</h3>
     {error && <p role="alert" className="error">{error} <button onClick={()=>{setError("");refresh(n=>n+1);}}>重新读取球轨迹</button></p>}
@@ -109,6 +117,7 @@ export function BallTrack({clean,path,token,role,locked,playing,shotPicking,revi
         <button disabled={!file||busy||locked} onClick={()=>void write("import")}>导入球轨迹</button></div>}
       {track && <>
         <div className="actions"><span>{track.model.name} · {track.model.weight_name}</span>
+          {track.local && show && <button aria-pressed={showRaw} onClick={()=>setShowRaw(v=>!v)}>{showRaw?"关闭原始球点对照":"对照原始球点"}</button>}
           <button onClick={()=>setShow(!show)}>{show?"仅看人工球点":"显示辅助球轨迹"}</button></div>
         <details><summary>球路来源与版本</summary><p>{track.model.pipeline}</p>
           {row && <p>原片第 {row.source_index+1} 帧 · PTS {row.source_pts} × {track.source_time_base_num}/{track.source_time_base_den}</p>}
@@ -117,8 +126,9 @@ export function BallTrack({clean,path,token,role,locked,playing,shotPicking,revi
         {show && <>
           <p data-testid="ball-track-current" data-frame-index={frame?.frame_index} data-source={manual?"shot":row?.source} data-state={manual?"observed":row?.state}>
             {stateName}{!manual && row?.pixel && " · "+pixelLabel(row.pixel)}
+            {!manual && row?.short_run && " · 连续证据不足 5 帧，可能含背景亮点，暂不连线"}
             {row?.score!=null && " · 模型分数 "+row.score.toFixed(3)}
-            {row && (manual || row.source==="manual") && (row.raw_pixel ? " · 原始候选 "+pixelLabel(row.raw_pixel) : " · 原始帧无可见候选")}
+            {row && (showRaw || manual || row.source==="manual" || row.state==="filtered") && (row.raw_pixel ? " · 原始候选 "+pixelLabel(row.raw_pixel) : row.raw_state==="missing"?" · 原始帧未计算":" · 原始帧无可见候选")}
           </p>
           {manual && role!=="viewer" && <small>如需更改这个人工球点，打开所属拍的「编辑这一拍」。</small>}
           <div className="actions">
@@ -128,10 +138,21 @@ export function BallTrack({clean,path,token,role,locked,playing,shotPicking,revi
             <button disabled={!canCorrect || row?.source!=="manual"} onClick={()=>void write("restore")}>还原当前帧模型结果</button></>}
           </div>
           {overlay && createPortal(<>
+            {jumpHint && row?.raw_pixel && <svg className="shot-ball-evidence" data-testid="ball-review-hint"
+              aria-label="短跳待复核，不参加连线" viewBox={`0 0 ${media.width_px} ${media.height_px}`} preserveAspectRatio="none">
+              <circle cx={row.raw_pixel[0]} cy={row.raw_pixel[1]} r={Math.hypot(media.width_px,media.height_px)*.008}
+                fill="none" style={{stroke:"#ffad42"}} strokeWidth="2" vectorEffect="non-scaling-stroke"/>
+            </svg>}
+            {showRaw && row?.raw_pixel && <svg className="shot-ball-evidence" data-testid="ball-original" data-frame-index={row.frame_index}
+              aria-label="原始模型候选，仅供对照" viewBox={`0 0 ${media.width_px} ${media.height_px}`} preserveAspectRatio="none">
+              <circle cx={row.raw_pixel[0]} cy={row.raw_pixel[1]} r={Math.hypot(media.width_px,media.height_px)*.012}
+                fill="none" style={{stroke:"#fc8cbb"}} strokeWidth="2" strokeDasharray="4 3" vectorEffect="non-scaling-stroke"/>
+            </svg>}
             {visible && row?.pixel && <svg className="shot-ball-evidence" data-testid="ball-track-overlay" data-frame-index={row.frame_index} data-source={row.source}
               aria-label={stateName} viewBox={`0 0 ${media.width_px} ${media.height_px}`} preserveAspectRatio="none">
               {tail.length>1 && <polyline fill="none" strokeWidth="2" vectorEffect="non-scaling-stroke" points={tail.map(p=>p.join(",")).join(" ")}/>}
-              <circle cx={row.pixel[0]} cy={row.pixel[1]} r={media.width_px*.005} fill="none" strokeWidth="2" vectorEffect="non-scaling-stroke"/>
+              <circle cx={row.pixel[0]} cy={row.pixel[1]} r={media.width_px*.005} fill="none" strokeWidth="2"
+                style={row.short_run?{stroke:"#ffc867",strokeDasharray:"3 2"}:undefined} vectorEffect="non-scaling-stroke"/>
             </svg>}
             {canCorrect && pick && pick===frame?.frame_id && <><button className="shot-ball-pick" aria-label="在录像上更正球点" onPointerDown={e=>e.stopPropagation()} onClick={e=>{
               const rect=e.currentTarget.getBoundingClientRect();

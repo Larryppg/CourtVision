@@ -222,10 +222,10 @@ def read_flight(store, db, state, ball_enabled):
             runs = [(lo,hi,status) for lo,hi,status in pixel_ranges
                     if lo<=b["frame_index"] and hi>=a["frame_index"]]
             if any(s!="missing" for _,_,s in runs) and (
-                    any(s in ("invisible","manual_hidden","missing") for _,_,s in runs)
-                    or any((v["pts"]-u["pts"])*u["time_base_num"]*10 > u["time_base_den"]
+                    any(s in ("invisible","manual_hidden","missing","filtered") for _,_,s in runs)
+                    or any(not 0 < (v["pts"]-u["pts"])*u["time_base_num"]*10 <= u["time_base_den"]
                            for u,v in zip(span,span[1:]))):
-                warnings.append("该拍有不可见球点、未分析帧或长时间间隔，已断开。")
+                warnings.append("该拍有不可见、已筛除、未计算球点或长时间间隔，已断开。")
                 continue
         calibration = next((c for c in reversed(state["calibrations"]) if c["state"] == "ACCEPTED"
                             and c["start_ms"] <= a["t_ms"] and c["end_ms"] >= b["t_ms"]), None)

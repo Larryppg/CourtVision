@@ -35,6 +35,7 @@ class OrientedTracking(DoublesTracking):
         self.starts = [r["frame_index"] for r in ranges]
         self.result.update(binding_method=direction, divider=divider, net=net)
         self.mapping = None
+        self.anchor = None
 
     def classify(self, point):
         if not point:
@@ -68,13 +69,15 @@ class OrientedTracking(DoublesTracking):
             current = self.ranges[i] if i >= 0 and self.ranges[i]["end_index"] >= index else {}
             if current.get("local_only"):
                 current = {}
-            if self.mapping != current.get("H"):
+            anchor = current.get("anchor_frame",current.get("reference_frame",current.get("frame_index")))
+            if anchor != self.anchor or bool(self.mapping) != bool(current.get("H")):
                 # Reacquire separately after a cut. Never reuse a previous camera's identity evidence.
                 self.tracker.active.clear()
                 self.bound.clear()
                 self.last_seen.clear()
                 self.shirts.clear()
-                self.mapping = current.get("H")
+            self.mapping = current.get("H")
+            self.anchor = anchor
         self.placement = {c["id"]: self.classify(c["foot_px"]) for c in selected}
         self.advance(frame, [c for c in selected if self.placement[c["id"]] is not None], appearance)
 

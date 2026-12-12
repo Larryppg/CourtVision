@@ -12,6 +12,8 @@
 .shuttle-detection button { font-size: .875rem; }
 .shuttle-detection summary { color: var(--accent); cursor: pointer; }
 .shuttle-detection progress { width: 100%; accent-color: var(--fill); }
+.shuttle-coverage {display:grid; gap:8px; padding:12px; background:var(--surface); border-radius:12px}
+.shuttle-coverage details[open] {max-height:230px;overflow:auto}
 .shuttle-range { display: grid; gap: 8px 12px; grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .shuttle-review { background: var(--surface); border-radius: 12px; padding: 14px; }
 .shuttle-review label { flex: 1 1 150px; }

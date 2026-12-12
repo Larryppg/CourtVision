@@ -98,9 +98,9 @@ M0–M4：A 单独交付真实单视频+人工标定/关键帧、米制复盘、
 
 ```powershell
 $env:HOST='127.0.0.1'
-$env:PORT='8358'
-$env:WEB_PORT='5358'
-$env:DATA_DIR=Join-Path $PWD 'local-data/gen-1/preview'
+$env:PORT='8359'
+$env:WEB_PORT='5359'
+$env:DATA_DIR=Join-Path $PWD 'local-data/gen-2/preview'
 $env:VISION_ENABLED='true'
 $env:CLEAN_ANALYSIS='1'
 $env:BALL_TRACK_ENABLED='true'
@@ -108,9 +108,9 @@ $env:FLIGHT_ENABLED='true'
 npm.cmd run dev
 ```
 
-打开 http://127.0.0.1:5358/ ，新建比赛、导入录像。先分析一小段场线。缺角时可暂停选取四个分散的真实交点，用原片开关对照。蓝线表示参考帧依据，黄虚线是推算，俯视图斜纹标出画面外。人物跟踪可改用网柱方向。球检测默认只试算 3 秒，先核对原帧，再决定是否补录。当前为离线计算后随录像同步显示。未独立验证的场线不能解锁米制分析。关闭视觉仍可手工复盘。
+打开 http://127.0.0.1:5359/ ，新建比赛、导入录像。先分析一小段场线。缺角时可暂停选取四个分散的真实交点，用原片开关对照。蓝线表示参考帧依据，黄虚线是推算，俯视图斜纹标出画面外。人物跟踪可改用网柱方向。球检测默认选择全片，可指定时间区间。已算帧自动跳过，取消或重开后点「继续计算全片剩余」补算。展开已计算区间可查看原始 PTS。先核对原帧，再决定是否补录。当前为离线计算后随录像同步显示。未独立验证的场线不能解锁米制分析。关闭视觉仍可手工复盘。
 
-纯原片模式禁用示例与预分析包，普通示例可在另一数据目录关闭 CLEAN_ANALYSIS 后使用。查看[四类实拍结果及适用范围](src/tests/vision/GENERALIZATION.md)。
+纯原片模式禁用示例与预分析包，普通示例可在另一数据目录关闭 CLEAN_ANALYSIS 后使用。查看[首次实拍](src/tests/vision/GENERALIZATION.md)和[五段补算与重定位复测](src/tests/vision/GEN-2.md)。本机已有研究素材时可在 Edge 直接打开 `local-data/gen-2/replay.html`，请保留 `local-data/gen-1/sources`。此页仅供本机复核，不能外发。
 
 ## Codex
 直接在仓库打开 Codex，参阅 [接力方式](docs/CODEX_ORCHESTRATION.md)。本地开发素材、模型权重、密钥均留在忽略目录。

@@ -61,6 +61,22 @@ class WindowTest(TestCase):
         self.assertEqual(bundle["results"][0]["track"]["ball_xy"],[12,16])
         self.capture.set.assert_called_with(shuttle.cv2.CAP_PROP_ORIENTATION_AUTO,0)
 
+    def test_gap_only_inference_uses_real_context_and_individual_duplicate_pts(self):
+        seen=[]
+        bundle=self.detect(selected=[1,3,5],progress=lambda n,m:seen.append((n,m)))
+        self.assertEqual([item["frame_id"] for item in bundle["results"]],[1,3,5])
+        self.assertEqual(seen,[(0,3),(1,3),(2,3),(3,3)])
+        self.assertEqual(self.model.run.call_count,3)
+        values=self.model.run.call_args_list[1].args[1]["input"]
+        np.testing.assert_allclose(values[0,::3,0,0]*255,[2,3,4])
+
+    def test_cancel_with_checkpoints_keeps_completed_frames_only(self):
+        chunks=[]
+        done=[]
+        with self.assertRaises(CancelledError):
+            self.detect(checkpoint=chunks.append,cancelled=lambda:2 in done,progress=lambda n,m:done.append(n))
+        self.assertEqual([r["frame_id"] for c in chunks for r in c["results"]],[0,1])
+
     def test_full_source_repeats_outer_edges_only(self):
         result = self.detect()
         self.assertEqual(len(result["results"]), len(self.frames))

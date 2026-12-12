@@ -13,16 +13,25 @@ interface Props {
 interface Review extends Target {
   rev: number; state: "accepted" | "rejected"; hitter_id: string | null;
 }
-interface Candidate extends Target {
+interface CurrentCandidate extends Target {
+  historical?: false;
   pts: number; pixel: Point; raw_pixel: Point | null; hitter_id: string | null;
   evidence: string[]; steps_px: number[]; source: "model" | "manual" | "mixed";
   review?: Review | null;
 }
+interface PriorReview extends Target {
+  historical: true;
+  review: Review;
+}
+type Candidate = CurrentCandidate | PriorReview;
 const statusText = { QUEUED: "排队中", RUNNING: "检测中", SUCCEEDED: "检测完成", FAILED: "检测失败", CANCELED: "已取消" };
 interface Analysis {
-  enabled: boolean; ready: boolean; track_id: string | null; candidates: Candidate[];
+  enabled: boolean; ready: boolean; track_id: string | null; candidates: CurrentCandidate[];
+  prior_reviews?: PriorReview[];
+  coverage?: { total:number; processed:number; filtered:number; undetected:number; manual:number;
+    gap:Position|null; can_extend:boolean; ranges:{start_index:number;end_index:number;start_ms:number;end_ms:number;start_pts:number;end_pts:number}[] };
   job: null | { id: string; status: keyof typeof statusText; done: number; total: number;
-    elapsed_ms: number; error: string | null };
+    saved?:number; elapsed_ms: number; error: string | null };
 }
 type Submit = (op: string, body: object) => Promise<void>;
 const pointText = (xy: Point) => xy.map(n => n.toFixed(1)).join(", ") + " px";
@@ -34,7 +43,7 @@ function ReviewContact({ candidate, trackId, snapshot, frame, locked, playing, j
   Props & { candidate: Candidate; trackId: string; busy: boolean; submit: Submit }) {
   const reviewed = candidate.review;
   const [target, setTarget] = useState<Target>(reviewed ?? candidate);
-  const [hitter, setHitter] = useState((reviewed ? reviewed.hitter_id : candidate.hitter_id) ?? "");
+  const [hitter, setHitter] = useState((reviewed ? reviewed.hitter_id : candidate.historical ? null : candidate.hitter_id) ?? "");
   const playerName = (id: string | null) => snapshot.match.players.find(p => p.id === id)?.name ?? "待确认";
   const changed = reviewed && (reviewed.frame_id !== target.frame_id || (reviewed.hitter_id ?? "") !== hitter);
   const editable = snapshot.role !== "viewer";
@@ -49,11 +58,12 @@ function ReviewContact({ candidate, trackId, snapshot, frame, locked, playing, j
       <strong>候选原帧 · {frameText(candidate)}</strong>
       <button disabled={locked} onClick={() => jump(candidate)}>定位候选原帧</button>
     </div>
+    {candidate.historical ? <small>历史复核 · 当前已不再提名此帧。请对照录像检查原来的人工决定。</small> : <>
     <small>{sources[candidate.source]} · {candidate.evidence.join(" · ")}</small>
     <details><summary>查看球点与运动依据</summary>
       <p>PTS {candidate.pts} · 采用球点 {pointText(candidate.pixel)} · 原始模型球点 {candidate.raw_pixel ? pointText(candidate.raw_pixel) : "未检出"}</p>
       <p>连续四次位移 {candidate.steps_px.join(" / ")} px · 候选击球人 {playerName(candidate.hitter_id)}</p>
-    </details>
+    </details></>}
     {reviewed && <div className="actions">
       <span>复核 v{reviewed.rev} · {stateText(candidate)} · {frameText(reviewed)} · {playerName(reviewed.hitter_id)}</span>
       <button disabled={locked} onClick={() => jump(reviewed)}>定位复核帧</button>
@@ -96,18 +106,22 @@ function ShuttlePanel(props: Props & {duration: number}) {
   const [data, setData] = useState<Analysis | null>(null);
   const [refresh, setRefresh] = useState(0);
   const [start, setStart] = useState("0");
-  const [end, setEnd] = useState(String(Math.min(duration, 3000)));
+  const [end, setEnd] = useState(String(duration));
   const [selection, setSelection] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const host = snapshot.role === "host";
   const job = data?.job;
+  const coverage=data?.coverage;
+  const pending=coverage ? coverage.total-coverage.processed : 0;
   const active = job?.status === "RUNNING" || job?.status === "QUEUED";
   const candidates = data?.candidates ?? [];
-  const candidate = candidates.find(c => c.frame_id === selection) ?? candidates[0];
+  const history = data?.prior_reviews ?? [];
+  const options = [...candidates,...history];
+  const candidate = options.find(c => c.frame_id === selection) ?? options[0];
   const rallies = JSON.stringify(snapshot.rallies);
   const valid = start !== "" && end !== "" && Number.isInteger(+start) && Number.isInteger(+end)
-    && +start >= 0 && +end <= duration && +start < +end && +end - +start <= 60000;
+    && +start >= 0 && +end <= duration && +start < +end;
   useEffect(() => {
     if (busy) return;
     const controller = new AbortController();
@@ -153,8 +167,30 @@ function ShuttlePanel(props: Props & {duration: number}) {
     {error && <p className="error" role="alert">{error}</p>}
     {data?.enabled && <>
       {!data.ready && <p className="muted">本机球检测模型未就绪，请检查 WFBARNet 权重和 ONNX Runtime。仍可手工标拍。</p>}
-      {host && data.ready && !active && <>
-        <p className="muted">WFBARNet 在本机逐帧检测二维球点。每次最多 60 秒，建议先试 3 秒。</p>
+      {coverage && <>
+        <div className="shuttle-coverage" data-testid="shuttle-coverage">
+          <strong>已计算 {coverage.processed} / {coverage.total} 帧 · 未计算 {pending} 帧</strong>
+          <progress aria-label="全片球点覆盖" value={coverage.processed} max={coverage.total || 1}/>
+          <small>原始候选 {coverage.processed-coverage.undetected} · 模型未检出 {coverage.undetected} · 已筛除 {coverage.filtered} · 人工修正 {coverage.manual}</small>
+          {!!coverage.ranges.length && <details><summary>已计算区间 · {coverage.ranges.length} 段</summary>
+            {coverage.ranges.map(r=><div className="actions" key={r.start_index}>
+              <button disabled={props.locked} onClick={()=>props.jump({frame_index:r.start_index,t_ms:r.start_ms})}>
+                {timecode(r.start_ms)} – {timecode(r.end_ms)}
+              </button>
+              <small>第 {r.start_index+1}–{r.end_index+1} 帧 · PTS {r.start_pts}–{r.end_pts}</small>
+            </div>)}
+          </details>}
+          {coverage.gap && <div className="actions">
+            <button disabled={props.locked} onClick={()=>props.jump(coverage.gap!)}>定位首个未计算帧</button>
+            <small>{frameText(coverage.gap)}</small>
+          </div>}
+        </div>
+        {!coverage.can_extend && <small>当前使用外部轨迹包，本机续算不会覆盖这份数据。</small>}
+      </>}
+      {host && data.ready && !active && coverage?.can_extend!==false && pending>0 && <>
+        <p className="muted">WFBARNet 在本机离线计算。默认覆盖全片，长片会分段保存，自动跳过已算帧。取消后可以继续。</p>
+        {!!coverage?.processed && <button className="primary" disabled={busy}
+          onClick={()=>void submit("",{start_ms:0,end_ms:duration})}>继续计算全片剩余 {pending} 帧</button>}
         <div className="shuttle-range">
           <label>球检测起点（毫秒）<input type="number" min={0} max={duration} value={start}
             onChange={e => setStart(e.target.value)} /></label>
@@ -166,21 +202,24 @@ function ShuttlePanel(props: Props & {duration: number}) {
         <div className="actions">
           <button className="primary" disabled={busy || !valid}
             onClick={() => void submit("", { start_ms: +start, end_ms: +end })}>开始球检测</button>
-          <small>{valid ? timecode(+start) + " – " + timecode(+end) : "请选择录像内不超过 60 秒的有效区间。"}</small>
+          <small>{valid ? timecode(+start) + " – " + timecode(+end) : "请选择录像内的有效区间。"}</small>
         </div>
       </>}
       {job && <div className="shuttle-job" data-status={job.status}>
         <div className="actions">
-          <span role="status">{statusText[job.status]} · {job.done} / {job.total} 帧 · {(job.elapsed_ms / 1000).toFixed(1)} 秒</span>
+          <span role="status">{statusText[job.status]} · 本次 {job.done} / {job.total} 帧 · 已保存 {job.saved ?? job.done} 帧 · {(job.elapsed_ms / 1000).toFixed(1)} 秒</span>
           {host && active && <button disabled={busy} onClick={() => void submit("/cancel", { id: job.id })}>取消球检测</button>}
         </div>
         {active && <progress aria-label="球检测进度" max={job.total || 1} value={job.total ? job.done : undefined} />}
         {job.error && <p className="error" role="alert">{job.error}</p>}
       </div>}
       {candidate && data.track_id ? <>
-        <label>触球候选 · 共 {candidates.length} 处
+        <label>触球候选 · 共 {candidates.length} 处{!!history.length && " · 历史复核 "+history.length+" 处"}
           <select disabled={busy} value={candidate.frame_id} onChange={e => setSelection(e.target.value)}>
             {candidates.map(c => <option key={c.frame_id} value={c.frame_id}>{frameText(c)} · {stateText(c)}</option>)}
+            {!!history.length && <optgroup label="不再提名的历史帧">
+              {history.map(c => <option key={c.frame_id} value={c.frame_id}>{frameText(c)} · {stateText(c)}</option>)}
+            </optgroup>}
           </select>
         </label>
         <ReviewContact {...props} key={[data.track_id, candidate.frame_id, candidate.review?.rev].join("/")}

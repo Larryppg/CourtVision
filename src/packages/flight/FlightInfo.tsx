@@ -27,7 +27,7 @@ export const sources: Record<string, string> = {
 };
 const pixels: Record<string,string> = {
   model:"本帧有二维模型候选", manual:"本帧有人工二维球点", invisible:"本帧模型未检出",
-  manual_hidden:"本帧人工标记不可见", missing:"离线结果缺帧",
+  manual_hidden:"本帧人工标记不可见", missing:"本帧未计算或离线结果缺帧", filtered:"本帧模型候选已筛除，可对照原始球点",
 };
 const fit: Record<string,string> = {
   no_calibration:"本拍无有效标定", camera_unavailable:"机位参数不足",

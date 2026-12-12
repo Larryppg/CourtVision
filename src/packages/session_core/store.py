@@ -85,6 +85,12 @@ class Store:
                     id TEXT PRIMARY KEY, room_id TEXT NOT NULL REFERENCES rooms(id),
                     actor_id TEXT NOT NULL, payload TEXT NOT NULL
                 );
+                CREATE TABLE IF NOT EXISTS ball_segments (
+                    track_id TEXT NOT NULL REFERENCES ball_imports(id),
+                    first_index INTEGER NOT NULL, actor_id TEXT NOT NULL,
+                    digest TEXT NOT NULL, payload TEXT NOT NULL,
+                    PRIMARY KEY(track_id,first_index)
+                );
                 CREATE TABLE IF NOT EXISTS ball_reviews (
                     room_id TEXT NOT NULL REFERENCES rooms(id), frame_index INTEGER NOT NULL,
                     rev INTEGER NOT NULL, track_id TEXT NOT NULL REFERENCES ball_imports(id),

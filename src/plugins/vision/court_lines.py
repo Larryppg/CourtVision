@@ -19,7 +19,7 @@ _LINES = np.array([[[0, y], [1, y]] for y in _Y] +
 
 def _empty(reason):
     return dict(status="unavailable", verified=False, H=None, reason=reason, matches=[],
-                coverage=[], visible_lines=[], inferred_lines=[])
+                coverage=[], visible_lines=[], inferred_lines=[], raw_lines=[])
 
 
 def _work_image(image, sar):
@@ -268,6 +268,43 @@ def _render(matrix, mask, scale, shape, manual=(), local_only=False):
                 inferred_lines=inferred, matches=list(manual) if len(manual) else matches)
 
 
+def _partial(reason, mask, scale):
+    """Long contrasting stripes without template assignment, valid on this frame only."""
+    result = _empty(reason)
+    h, w = mask.shape
+    length = max(28, round(.105*max(h, w)))
+    raw = cv2.HoughLinesP(mask, 1, np.pi/720, max(18, length//2), minLineLength=length, maxLineGap=5)
+    if raw is None:
+        return result
+    segments = raw.reshape(-1, 2, 2).astype(float)
+    lengths = np.linalg.norm(segments[:, 0]-segments[:, 1], axis=1)
+    keep = []
+    for index in np.argsort(-lengths):
+        segment = segments[index]
+        if segment[:, 1].mean() < .51*h:
+            continue
+        normal = (segment[1]-segment[0])[::-1] * [1, -1] / lengths[index]
+        if any(np.max(np.abs((segment-other[0]) @ axis)) < 7 for other, axis in keep):
+            continue
+        keep.append((segment, normal))
+        if len(keep) >= 10:
+            break
+    # Drop isolated stripes (e.g. net tape). A crossing may lie inside both
+    # observed segments. Otherwise require a nearby endpoint, allowing gaps
+    # at intersections and paired sidelines. Never extend to the crossing.
+    linked = set()
+    for i, j in combinations(range(len(keep)), 2):
+        (a, normal_a), (b, normal_b) = keep[i], keep[j]
+        crosses = (abs(normal_a @ normal_b) < .98
+                   and np.prod((a-b[0]) @ normal_b) <= 0 and np.prod((b-a[0]) @ normal_a) <= 0)
+        if crosses or any(abs(cv2.pointPolygonTest(np.float32(segment), tuple(p), True)) <= .05*max(w, h)
+                          for segment, ends in ((a, b), (b, a)) for p in ends):
+            linked.update((i, j))
+    if any(abs(keep[i][1] @ keep[j][1]) < .98 for i, j in combinations(linked, 2)):
+        result["raw_lines"] = [(keep[i][0]/scale).tolist() for i in sorted(linked)]
+    return result
+
+
 def detect_court(image, correspondences=(), *, sar=1.):
     """Fit normalized floor lines in a single upright BGR image with encoded-pixel controls."""
     if not np.isfinite(sar) or not .1 <= sar <= 10 or min(image.shape[:2]) < 32:
@@ -317,9 +354,9 @@ def detect_court(image, correspondences=(), *, sar=1.):
                     break
                 difference = np.linalg.norm(_project(rival, _CORNERS)-_project(candidate, _CORNERS), axis=1)
                 if difference.max() > .12*max(w, h):
-                    return _empty("场线有多种匹配，请用对应点确认球场与朝向")
+                    return _partial("场线有多种匹配，请用对应点确认球场与朝向", mask, scale)
             return _render(candidate, mask, scale, image.shape[:2])
-    return _empty("场线证据不足，请点选 4 个分散的场地交点")
+    return _partial("场线证据不足，请点选 4 个分散的场地交点", mask, scale)
 
 
 def _thumbnail(image):
@@ -348,6 +385,37 @@ def _stationary(previous, current, features):
     return min(spread/current.shape[::-1]) >= .17
 
 
+def _registration(anchor, current, features):
+    """Estimate a *new* mapping from the original keyframe, never chain transforms."""
+    if features is None or len(features) < 24 or current.shape != anchor.shape:
+        return None
+    options = dict(winSize=(15, 15), maxLevel=2)
+    target, status, error = cv2.calcOpticalFlowPyrLK(anchor, current, features, None, **options)
+    back, back_status, _ = cv2.calcOpticalFlowPyrLK(current, anchor, target, None, **options)
+    ok = (status[:, 0] > 0) & (back_status[:, 0] > 0) & (error[:, 0] < 18)
+    ok &= np.linalg.norm(back[:, 0]-features[:, 0], axis=1) < .9
+    if ok.sum() < max(24, .24*len(features)):
+        return None
+    original, moved = features[ok, 0], target[ok, 0]
+    transform, selection = cv2.estimateAffinePartial2D(original, moved, method=cv2.RANSAC,
+                                                       ransacReprojThreshold=1.5, refineIters=10)
+    if transform is None or not np.isfinite(transform).all():
+        return None
+    consensus = original[selection[:, 0] > 0]
+    h, w = current.shape
+    # Avoid fitting a single athlete, a scoreboard or the edge of a cut.
+    if (len(consensus) < max(20, .65*len(original))
+            or min(np.ptp(consensus, axis=0)/[w, h]) < .4
+            or cv2.contourArea(cv2.convexHull(consensus)) < .14*w*h
+            or np.max(consensus[:, 1]) < .6*h):
+        return None
+    # Large pans, zoom and rotation need fresh evidence or manual orientation.
+    if (abs(np.linalg.norm(transform[0, :2])-1) > .035 or abs(transform[0, 1]) > .045
+            or np.linalg.norm(transform[:, 2]) > .12*max(w, h)):
+        return None
+    return np.vstack([transform, [0., 0., 1.]])
+
+
 class CourtTracker:
     """Cache a fixed shot's evidence. Test against its reference on every decoded frame."""
 
@@ -355,6 +423,31 @@ class CourtTracker:
         self.sar = sar
         self.result = self.reference = self.features = self.previous = None
         self.index = self.retry = None
+        self.anchor = None
+
+    def _recover(self, image, small):
+        if self.anchor is None:
+            return None
+        original, features, index, source = self.anchor
+        registration = _registration(original, small, features)
+        if registration is None:
+            return None
+        # Work in display pixels for geometry, in encoded pixels for the API.
+        reduced, scale = _work_image(image, self.sar)
+        shrink = np.diag([small.shape[1]/image.shape[1], small.shape[0]/image.shape[0], 1.])
+        projected = np.linalg.inv(shrink) @ registration @ shrink @ np.linalg.inv(source["H"])
+        local = source["local_only"]
+        result = _render(np.diag([*scale, 1.]) @ projected, _stripes(reduced), scale, image.shape[:2],
+                         local_only=local)
+        if not result["H"]:
+            return None
+        # This is registration of previous evidence. Do not reuse manual
+        # pixels as fresh measurements or grant inferred points new provenance.
+        origin = "手动对应点" if source["status"] == "manual" else "场线候选"
+        limitation = "仅画面内局部，不能用于分队" if local else "未验证"
+        result.update(status=source["status"], anchor_frame=index, registered=True,
+                      reason=f"依据第 {index+1} 帧{origin}重新定位，{limitation}")
+        return result
 
     def update(self, image, frame, correspondences=()):
         index, pts, ms = (frame[key] for key in ("frame_index", "pts", "t_ms"))
@@ -365,21 +458,31 @@ class CourtTracker:
             or pts < self.previous[2] or ms < self.previous[3])
         self.previous = current
         changed = False
-        if correspondences or self.result is None or discontinuity or (
-                self.reference is None and ms >= self.retry):
-            self.result = detect_court(image, correspondences, sar=self.sar)
+        reset = bool(correspondences) or self.result is None or discontinuity
+        if reset:
+            self.anchor = None
+        moving = self.reference is not None and not reset and not _stationary(self.reference, small, self.features)
+        if reset or moving or self.reference is None:
+            recovered = self._recover(image, small) if not reset else None
+            if recovered:
+                self.result = recovered
+            elif moving:
+                self.result = _empty("画面移动或场线被遮挡，已停止旧投影，正在重新定位")
+                self.retry = ms + 120
+            elif reset or ms >= self.retry:
+                self.result = detect_court(image, correspondences, sar=self.sar)
+                self.retry = ms + 800
+                if self.result["H"] is not None:
+                    features = cv2.goodFeaturesToTrack(small, 320, .008, 7, blockSize=5)
+                    self.anchor = (small, features, index, self.result)
+            else:
+                return dict(**self.result, frame_index=index, pts=pts, t_ms=ms, changed=False,
+                            reference_frame=self.index) | {"raw_lines": []}
             self.index = index
             self.reference = None
             if self.result["H"] is not None:
                 self.reference = small
                 self.features = cv2.goodFeaturesToTrack(small, 160, .015, 10, blockSize=5)
-            self.retry = ms + 800
-            changed = True
-        elif self.reference is not None and not _stationary(self.reference, small, self.features):
-            self.result = _empty("画面移动或场线被遮挡，已停止旧投影，正在重新定位")
-            self.reference = None
-            self.index = index
-            self.retry = ms + 120
             changed = True
         return dict(**self.result, frame_index=index, pts=pts, t_ms=ms, changed=changed,
                     reference_frame=self.index)

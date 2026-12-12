@@ -81,7 +81,16 @@ Command/Event 增量支持 `flight.anchor` 和 `flight.color`。两者的 resour
 ### GEN-1 普通原片与本地分析
 
 - /health 的 features.clean_analysis 是服务端隔离开关，媒体 provenance.clean_analysis 是导入时写入的隔离标志。该模式禁止访问既有非隔离素材房间、创建示例与导入预计算包。房间快照对有媒体权限者返回 line_revision、contact_revision 和原有 ball_track_revision。
-- 同一 /api/v1/rooms/{room_id}/analysis/{court|shuttle} 支持 GET 状态及 POST 创建。只限有媒体权限的主控创建和 POST /cancel，取消体为 {id}。区间 start_ms、end_ms 为原片展示时间的闭区间，单次最长 60 秒。任务带 id、status、done、total、elapsed_ms 和 error，进度只计实际处理的展示帧。单线程执行，最多三个活动或等待任务，每房间每种同时一个。结果在提交后生效，失败或取消保留旧结果。运行中队列不跨重启。
-- court 创建带 rev，首版为 0。可选 correction 含 frame_id 与 4–12 组 pixel、court 对应点。像素为旋正后原图坐标，场地横向从左到右、纵向从近到远，均归一化到 [0,1]。ranges 含闭区间 frame_index / end_index、起点 pts / t_ms、reference_frame、状态、原因、coverage、visible_lines、inferred_lines 及像素到示意场地的 H。local_only 禁止用来分队。所有结果均未验证，不写 Calibration。新任务替换当前显示区间，保留人工点选历史。
+- 同一 /api/v1/rooms/{room_id}/analysis/{court|shuttle} 支持 GET 状态及 POST 创建。只限有媒体权限的主控创建和 POST /cancel，取消体为 {id}。区间 start_ms、end_ms 为原片展示时间的闭区间，场线单次最长 60 秒，球检测支持全片分段保存。任务带 id、status、done、total、elapsed_ms 和 error，进度只计实际处理的展示帧。单线程执行，最多三个活动或等待任务，每房间每种同时一个。结果在提交后生效，失败或取消保留旧结果。运行中队列不跨重启。
+- court 创建带 rev，首版为 0。可选 correction 含 frame_id 与 4–12 组 pixel、court 对应点。像素为旋正后原图坐标，场地横向从左到右、纵向从近到远，均归一化到 [0,1]。ranges 含闭区间 frame_index / end_index、起点 pts / t_ms、reference_frame、状态、原因、coverage、visible_lines、inferred_lines 及像素到示意场地的 H。local_only 禁止用来分队。所有结果均未验证，不写 Calibration。自动场线新任务替换当前显示区间。四点校正保留此前已存区间及人工点选历史，从新参考帧起重算，不在区间外续用旧投影。
 - shuttle 仅在 vision 与 ball_track 打开、权重和运行环境就绪时可创建。外部包仍要求零旋转。本机结果需原片摘要、全表 PTS、旋转与展示尺寸相符。相同来源、同一算法的本地已算窗口按帧合并，人工修订独立。GET 返回 track_id 与 candidates，含证据、可能击球者、帧号、原始像素和采用像素。具备媒体权限的主控与编辑可 POST /analysis/shuttle/review，提交 track_id、frame_id、target_frame_id、hitter_id、rev、state（accepted 或 rejected），按版本追加，不跨回合。确认只生成复核记录，标拍需另存。
 - POST /api/v1/matches/{match_id}/jobs 可选 orientation，默认 rear 保留旧调用行为。court 采用该次任务开始时的场线版本，near / left / right 分别以画面下 / 左 / 右侧为 A 队，divider 是归一化分隔位置。net 需要 net 字段的两个归一化网柱脚，交换顺序可反转。返回的候选、临时分组、人工修订和发布站位相互区分。
+
+### GEN-2 分段保存与回放
+
+- 普通原片的 shuttle 创建使用原有起止字段，服务端按展示序跳过已有原始记录，区间内没有待算帧时返回 409。任务 total 和 done 只计本次，saved 为事务已保存的帧数。每批最多 30 帧，尾批及正常取消前已产出的完整结果也会尝试保存。取消或重启后须重新发起，跳过已保存帧。原片 SHA-256、旋转、尺寸、完整 PTS、时间基及模型元数据须一致。外部包不参加续算。
+- GET 新增 coverage，含 total、processed、undetected、filtered、manual、can_extend、首个缺口 gap 与 ranges。每段用 start_index、end_index、start_ms、end_ms、start_pts、end_pts 表示。已计算按原始记录计数，原始未检出与人工修正可重叠。相邻展示时间不递增或超过 100 ms 就分段。按钮显示的帧号为展示序加一。
+- ball-track 保持同一 track_id，原始层按段追加并核对摘要。raw_state 可取 observed、invisible、missing。原始坐标保存在 raw_pixel。可复核标记 state=filtered 带 filter_kind（cluster 或 jump）和 filter_reason，此时 pixel 为空，flight.pixel_ranges 同步增加 filtered。short_run 仅表示连续证据不足五帧，保留 pixel。人工更正与还原仍走原有帧级版本。新增上下文可改变边界提示，不能改写原始候选。
+- 场线区间的 registered 和 anchor_frame 表示相对原始参考帧重新定位。H 为空时，raw_lines 仅在 reference_frame 对应的展示帧提供原图亮纹，不能据此分队、计算米制坐标或补画场外内容。
+
+- GET 的 prior_reviews 单列仍有人工决定、当前未提名的原帧。条目含 historical、原帧资料和 review。只对同一 track_id 按原帧号保留修订，当前 candidates 不继承相邻提名的决定。重新修订仍要检查版本和回合范围。

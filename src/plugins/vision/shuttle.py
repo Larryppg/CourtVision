@@ -116,33 +116,49 @@ def decode(plane, width, height):
     return dict(visible=1, score=best_rank[0], ball_xy=point)
 
 
-def infer(path, source, first, last, *, weights, runtime_dir, threads, progress=None, cancelled=None):
+def infer(path, source, first, last, *, weights, runtime_dir, threads, progress=None, cancelled=None,
+          selected=None, checkpoint=None):
     """Inclusive source indices. Unselected frames have no output row, even at the edges."""
     width, height = source["width_px"], source["height_px"]
     total = len(source["pts"])
     if not 0 <= first <= last < total:
         raise ValueError("无效的原片展示帧区间")
-    count = last - first + 1
+    count = last - first + 1 if selected is None else len(selected)
     check_cancel(cancelled)
     if progress:
         progress(0, count)
     check_cancel(cancelled)
     model = session(weights, runtime_dir, threads)
     start, stop = max(0, first-1), min(total, last+2)
-    results = []
-    with closing(_frames(path, width, height, start, stop, total, cancelled, source["rotation"])) as images:
-        for index, window in enumerate(windows(images), start):
-            if index < first or index > last:
-                continue
-            check_cancel(cancelled)
-            tensor = np.concatenate(window).astype(np.float32)[None]
-            tensor *= np.float32(1 / 255)
-            heatmap, = model.run(["heatmap"], {"input": tensor})
-            check_cancel(cancelled)
-            results.append(dict(frame_id=index, track=decode(heatmap[0, 1], width, height)))
-            if progress:
-                progress(len(results), count)
-            check_cancel(cancelled)
-    return dict(format="courtvision.wfbar-ball.v1", source=source,
-                model=dict(name="WFBARNet", revision=REVISION, weight_sha256=WEIGHT_SHA,
-                           weight_name=WEIGHT, pipeline=PIPELINE), results=results)
+    header = dict(format="courtvision.wfbar-ball.v1", source=source,
+                  model=dict(name="WFBARNet", revision=REVISION, weight_sha256=WEIGHT_SHA,
+                             weight_name=WEIGHT, pipeline=PIPELINE))
+    # One sequential decode, even when earlier jobs already covered the middle.
+    # Existing observations are never used as inference inputs.
+    done, results = 0, []
+    try:
+        with closing(_frames(path, width, height, start, stop, total, cancelled, source["rotation"])) as images:
+            for index, window in enumerate(windows(images), start):
+                if index < first or index > last or (selected is not None and index != selected[done]):
+                    continue
+                check_cancel(cancelled)
+                if checkpoint and results:
+                    begin = results[0]["frame_id"]
+                    dt = (source["pts"][index]-source["pts"][begin])*source["time_base_num"]
+                    if len(results)>=30 or dt>60*source["time_base_den"] or index!=results[-1]["frame_id"]+1:
+                        checkpoint(dict(header, results=results))
+                        results = []
+                tensor = np.concatenate(window).astype(np.float32)[None]
+                tensor *= np.float32(1 / 255)
+                heatmap, = model.run(["heatmap"], {"input": tensor})
+                check_cancel(cancelled)
+                results.append(dict(frame_id=index, track=decode(heatmap[0, 1], width, height)))
+                done += 1
+                if progress:
+                    progress(done, count)
+                check_cancel(cancelled)
+    except CancelledError:
+        if checkpoint and results:
+            checkpoint(dict(header, results=results))
+        raise
+    return dict(header, results=results)

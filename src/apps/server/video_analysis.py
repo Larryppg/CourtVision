@@ -63,8 +63,33 @@ def pixel_aspect(record):
         return 1.
 
 
-def contacts(db, state, frames):
-    track = ball_track.read_track(db, state, frames)
+def coverage(frames, track):
+    """Coverage follows computed ordinals, never manual edits or just elapsed time."""
+    ranges=[]
+    processed=undetected=manual=filtered=0
+    gap=None
+    rows={row["frame_index"]:row for row in track["rows"]} if track else {}
+    for i,f in enumerate(frames):
+        row=rows.get(i)
+        if row and row["source"]=="manual":
+            manual+=1
+        if not row or row["raw_state"]=="missing":
+            if gap is None:
+                gap=dict(frame_index=i,t_ms=f["t_ms"],pts=f["pts"])
+            continue
+        processed+=1
+        undetected+=int(row["raw_state"]=="invisible")
+        filtered+=int(row["state"]=="filtered")
+        if (not ranges or ranges[-1]["end_index"]!=i-1 or
+                not 0 < (f["pts"]-frames[i-1]["pts"])*f["time_base_num"]*10 <= f["time_base_den"]):
+            ranges.append(dict(start_index=i,start_ms=f["t_ms"],start_pts=f["pts"]))
+        ranges[-1].update(end_index=i,end_ms=f["t_ms"],end_pts=f["pts"])
+    return dict(total=len(frames),processed=processed,ranges=ranges,gap=gap,manual=manual,
+                undetected=undetected,filtered=filtered,can_extend=not track or track["local"])
+
+
+def contacts(db, state, frames, track=None):
+    track = track or ball_track.read_track(db, state, frames)
     if not track:
         return []
     players = {}
@@ -90,13 +115,29 @@ def contacts(db, state, frames):
     return candidates
 
 
+def prior_reviews(state,frames,candidates):
+    """Keep human decisions addressable when new evidence changes turn suppression."""
+    track_id=(state.get("ball_track") or {}).get("id")
+    current={c["frame_id"] for c in candidates}
+    prior=[]
+    for frame_id,history in state.get("contact_reviews",{}).get(track_id,{}).items():
+        if frame_id in current or not history:
+            continue
+        original=resolve_frame(frames,frame_id)
+        scope=[r["id"] for r in state["rallies"] if r["start_ms"]<=original["t_ms"]<=r["end_ms"]]
+        prior.append(dict(**original,review=history[-1],historical=True,
+                          rally_id=scope[0] if len(scope)==1 else None))
+    return sorted(prior,key=lambda c:c["frame_index"])
+
+
 def review_contact(store, db, state, member, action):
     if member["role"] == "viewer":
         raise forbidden()
     if (state.get("ball_track") or {}).get("id") != action.track_id:
         raise stale()
     frames = read_frames(store, state["media"])
-    source = next((c for c in contacts(db, state, frames) if c["frame_id"] == action.frame_id), None)
+    current = contacts(db, state, frames)
+    source = next((c for c in current+prior_reviews(state,frames,current) if c["frame_id"] == action.frame_id), None)
     if not source:
         raise stale()
     target = resolve_frame(frames, action.target_frame_id)
@@ -150,17 +191,21 @@ class LocalAnalysis:
         info = dict(enabled=True, ready=self.ready(kind), job=job)
         if kind == "court":
             return dict(**info, **state.get("line_analysis",dict(rev=0,ranges=[])))
-        pointer = state.get("ball_track")
-        return dict(**info,track_id=pointer["id"] if pointer else None,
-                    candidates=contacts(db,state,read_frames(self.store,state["media"])) if pointer else [])
+        frames=read_frames(self.store,state["media"])
+        track=ball_track.read_track(db,state,frames)
+        candidates=contacts(db,state,frames,track) if track else []
+        return dict(**info,track_id=track["id"] if track else None,coverage=coverage(frames,track),
+                    candidates=candidates,prior_reviews=prior_reviews(state,frames,candidates))
 
     def submit(self, state, member, kind, window):
         if not self.ready(kind):
             raise Fault(503,"PROVIDER_UNAVAILABLE","分析已关闭或缺少本地模型和运行环境")
         record = state["media"]
         start, end = window.start_ms, window.end_ms
-        if not start < end <= record["public"]["duration_ms"] or end-start > 60000:
-            raise invalid("请在录像内选择最多 60 秒的分析区间")
+        if not start < end <= record["public"]["duration_ms"]:
+            raise invalid("请在录像内选择有效分析区间")
+        if kind=="court" and end-start > 60000:
+            raise invalid("单次场线分析区间最多 60 秒")
         if kind == "court" and window.rev != state.get("line_analysis",{}).get("rev",0):
             raise stale()
         frames = read_frames(self.store,record)
@@ -170,17 +215,28 @@ class LocalAnalysis:
                 raise invalid("校正帧须在场线分析范围内")
             for p in window.correction.points:
                 ball_track.check_pixel(p.pixel,record["public"])
-        count = sum(start <= f["t_ms"] <= end for f in frames)
-        if not count:
+        selected=[f["frame_index"] for f in frames if start<=f["t_ms"]<=end]
+        if not selected:
             raise invalid("分析范围内没有展示帧")
+        pointer=state.get("ball_track")
+        if kind=="shuttle" and pointer:
+            if not pointer.get("local"):
+                raise invalid("已有外部球路包，不会以本机任务覆盖")
+            with self.store.connection() as db:
+                existing=ball_track.load_bundle(db,state)
+            known={r["frame_id"] for r in existing["results"]}
+            selected=[i for i in selected if i not in known]
+            if not selected:
+                raise Fault(409,"STALE_REV","此区间已全部计算，请刷新覆盖范围")
         key = state["room_id"],kind
-        job = dict(id=new_id(),status="QUEUED",done=0,total=count,elapsed_ms=0,error=None,start_ms=start,end_ms=end)
+        job = dict(id=new_id(),status="QUEUED",done=0,saved=0,total=len(selected),elapsed_ms=0,error=None,
+                   start_ms=start,end_ms=end)
         flag = Event()
         with self.lock:
             if key in self.active or len(self.active)>=3:
                 raise Fault(409,"STALE_REV","已有任务运行或队列已满")
             self.active[key] = job, flag
-        self.pool.submit(self.run,key,job,flag,record,window,frames,member["actor_id"],state.get("ball_track_revision",0))
+        self.pool.submit(self.run,key,job,flag,record,window,frames,member["actor_id"],(pointer or {}).get("id"),selected)
         return dict(job)
 
     def cancel(self, key, ident):
@@ -191,7 +247,7 @@ class LocalAnalysis:
             live[1].set()
             return dict(live[0])
 
-    def run(self,key,job,flag,record,window,frames,actor,base_rev):
+    def run(self,key,job,flag,record,window,frames,actor,track_id,selected):
         room,kind=key
         started=perf_counter()
         def progress(done,total):
@@ -201,6 +257,23 @@ class LocalAnalysis:
                 job.update(status="RUNNING",done=done,total=total,elapsed_ms=round(1000*(perf_counter()-started)))
         def complete(status,error=None):
             job.update(status=status,error=error,elapsed_ms=round(1000*(perf_counter()-started)))
+        def checkpoint(raw):
+            nonlocal track_id
+            batch=ball_track.Bundle.model_validate(raw)
+            end=job["saved"]+len(batch.results)
+            if not batch.results or [r.frame_id for r in batch.results]!=selected[job["saved"]:end]:
+                raise invalid("返回帧序和待算区间不一致，已保留之前完成的帧")
+            with self.store.connection(write=True,room_changed=room) as db:
+                current=self.store.state(db,room_id=room)
+                if current["media"]["public"]["id"]!=record["public"]["id"]:
+                    raise stale()
+                track_id=ball_track.append_segment(self.store,db,current,actor,batch,frames,track_id)
+                # If the process is interrupted, only this committed prefix is recoverable.
+                current.setdefault("last_analysis",{})[kind]=dict(job,status="CANCELED",done=end,saved=end,
+                    error="上次任务中断，可继续计算未完成的帧")
+                self.store.save(db,current)
+            with self.lock:
+                job["saved"]=end
         try:
             progress(0,job["total"])
             path=video_path(self.store,record,"original")
@@ -208,8 +281,11 @@ class LocalAnalysis:
                 ranges = self.outlines(path,frames,window,record,progress,flag,job["total"])
             else:
                 raw=shuttle_detection.detect(path,record,frames,start_ms=window.start_ms,end_ms=window.end_ms,
+                                             selected=selected,checkpoint=checkpoint,
                                              progress=progress,cancelled=flag.is_set)
-                bundle=ball_track.Bundle.model_validate(raw)
+                checkpoint(raw)
+                if job["saved"]!=len(selected):
+                    raise invalid("存在未完成的展示帧，请继续分析")
             with self.store.connection(write=True,room_changed=room) as db:
                 current=self.store.state(db,room_id=room)
                 if current["media"]["public"]["id"] != record["public"]["id"]:
@@ -221,29 +297,19 @@ class LocalAnalysis:
                         prior=current.get("line_analysis",{})
                         if prior.get("rev",0)!=window.rev:
                             raise stale()
-                        current["line_analysis"]=dict(rev=window.rev+1,ranges=ranges)
                         if window.correction:
+                            # The new camera anchor cannot invalidate earlier evidence,
+                            # nor can an old projection resume at the new window's end.
+                            pivot=resolve_frame(frames,window.correction.frame_id)["frame_index"]
+                            prefix=[dict(r,end_index=min(r["end_index"],pivot-1))
+                                    for r in prior.get("ranges",[]) if r["frame_index"]<pivot]
+                            ranges=prefix+[r for r in ranges if r["frame_index"]>=pivot]
                             current.setdefault("line_edits",[]).append(dict(actor_id=actor,rev=window.rev+1,
                                                                            **window.correction.model_dump()))
+                        current["line_analysis"]=dict(rev=window.rev+1,ranges=ranges)
                     else:
-                        if current.get("ball_track_revision",0)!=base_rev:
+                        if current["ball_track"]["id"]!=track_id:
                             raise stale()
-                        previous=current.get("ball_track")
-                        if previous and previous.get("local"):
-                            # Combine closed windows only when both source and pipeline are identical.
-                            saved=db.execute("SELECT payload FROM ball_imports WHERE id=? AND room_id=?",
-                                             (previous["id"],room)).fetchone()
-                            old=ball_track.Bundle.model_validate_json(saved["payload"])
-                            if old.source==bundle.source and old.model==bundle.model:
-                                rows={r.frame_id:r for r in old.results}
-                                rows.update({r.frame_id:r for r in bundle.results})
-                                bundle.results=[rows[index] for index in sorted(rows)]
-                        ball_track.import_bundle(self.store,db,current,actor,ball_track.ImportRequest(bundle=bundle,base_rev=base_rev),frames,local=True)
-                        current["ball_track"]["local"]=True
-                        if previous and previous["id"]!=current["ball_track"]["id"]:
-                            history=current.get("contact_reviews",{}).get(previous["id"])
-                            if history and previous.get("local") and old.source==bundle.source and old.model==bundle.model:
-                                current["contact_reviews"][current["ball_track"]["id"]]=history
                     job["done"]=job["total"]
                     complete("SUCCEEDED")
                     current.setdefault("last_analysis",{})[kind]=dict(job)

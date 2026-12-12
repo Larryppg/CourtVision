@@ -105,12 +105,24 @@ class FlightTest(TestCase):
             state=store.state(db,room_id=self.host["room_id"])
             state["ball_track"]={"local":True}
             store.save(db,state)
-        for reason in ("manual_hidden","invisible","missing"):
+        for reason in ("manual_hidden","invisible","missing","filtered"):
             ranges=[[0,1,"model"],[2,4,reason],[5,5,"model"]]
             with patch("src.apps.server.flight._evidence",return_value=({},ranges)):
                 result=self.read()
                 self.assertEqual(result["segments"],[])
                 self.assertTrue(result["warnings"])
+
+    def test_local_model_repeated_pts_does_not_make_continuous_evidence(self):
+        self.edit(0)
+        self.edit(4,kind="landing",point=(.5,.75,0))
+        store=Store(self.root)
+        with store.connection(write=True) as db:
+            state=store.state(db,room_id=self.host["room_id"])
+            state["media"]["frames"][4].update(pts=410,t_ms=170)
+            state["ball_track"]={"local":True}
+            store.save(db,state)
+        with patch("src.apps.server.flight._evidence",return_value=({},[[0,4,"model"]])):
+            self.assertEqual(self.read()["segments"],[])
 
     def test_no_bridge_across_rally_or_overlapping_range(self):
         self.assertEqual(self.edit(0).status_code, 200)

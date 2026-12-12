@@ -44,6 +44,17 @@ class OrientationTest(unittest.TestCase):
         run_frame(t,0,[(48, 32), (25,80), (68,45), (75,90)])
         self.assertIsNone(run_frame(t,1,[(51,32), (25,80), (68,45), (75,90)])[0])
 
+    def test_repositioned_same_camera_retains_tracks_but_cut_does_not(self):
+        moved=[[0,.01,.001],[.01,0,0],[0,0,1]]
+        t=self.make("court",[dict(frame_index=0,end_index=0,H=H),
+            dict(frame_index=1,end_index=1,anchor_frame=0,registered=True,H=moved),
+            dict(frame_index=2,end_index=2,H=H)])
+        for i in range(3):
+            run_frame(t,i,side)
+        ids=t.result["candidate_tracks"]
+        self.assertEqual(ids["0-1"],ids["1-1"])
+        self.assertNotEqual(ids["1-1"],ids["2-1"])
+
     def test_low_rear_divider(self):
         self.assertEqual(run_frame(self.make("near"),0,side),["0-1","0-3","0-2","0-0"])
 
