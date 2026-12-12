@@ -124,8 +124,8 @@ export function BallTrack({path,token,role,locked,playing,shotPicking,revision,f
           {overlay && createPortal(<>
             {visible && row?.pixel && <svg className="shot-ball-evidence" data-testid="ball-track-overlay" data-frame-index={row.frame_index} data-source={row.source}
               aria-label={stateName} viewBox={`0 0 ${media.width_px} ${media.height_px}`} preserveAspectRatio="none">
-              {tail.length>1 && <polyline fill="none" stroke={row.source==="manual"?"gold":"aqua"} strokeWidth="2" vectorEffect="non-scaling-stroke" points={tail.map(p=>p.join(",")).join(" ")}/>}
-              <circle cx={row.pixel[0]} cy={row.pixel[1]} r={media.width_px*.005} fill="none" stroke={row.source==="manual"?"gold":"aqua"} strokeWidth="2" vectorEffect="non-scaling-stroke"/>
+              {tail.length>1 && <polyline fill="none" strokeWidth="2" vectorEffect="non-scaling-stroke" points={tail.map(p=>p.join(",")).join(" ")}/>}
+              <circle cx={row.pixel[0]} cy={row.pixel[1]} r={media.width_px*.005} fill="none" strokeWidth="2" vectorEffect="non-scaling-stroke"/>
             </svg>}
             {canCorrect && pick && pick===frame?.frame_id && <><button className="shot-ball-pick" aria-label="在录像上更正球点" onPointerDown={e=>e.stopPropagation()} onClick={e=>{
               const rect=e.currentTarget.getBoundingClientRect();
@@ -136,8 +136,8 @@ export function BallTrack({path,token,role,locked,playing,shotPicking,revision,f
           </>,overlay)}
         </>}
         {!show && !manual && visible && row?.source==="manual" && row.pixel && overlay && createPortal(
-          <svg className="shot-ball-evidence" aria-label="人工更正球点" viewBox={`0 0 ${media.width_px} ${media.height_px}`} preserveAspectRatio="none">
-            <circle cx={row.pixel[0]} cy={row.pixel[1]} r={media.width_px*.005} fill="none" stroke="gold" strokeWidth="2" vectorEffect="non-scaling-stroke"/>
+          <svg className="shot-ball-evidence" data-source="manual" aria-label="人工更正球点" viewBox={`0 0 ${media.width_px} ${media.height_px}`} preserveAspectRatio="none">
+            <circle cx={row.pixel[0]} cy={row.pixel[1]} r={media.width_px*.005} fill="none" strokeWidth="2" vectorEffect="non-scaling-stroke"/>
           </svg>,overlay)}
       </>}
     </>}

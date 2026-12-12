@@ -3,6 +3,23 @@
   "note": "仅验证结构和合成几何，非真实视频/识别",
   "examples": [
     {
+      "type": "Annotation",
+      "data": {"id":"pin","media_id":"m1","actor_id":"host","t_ms":0,"frame_id":"m1:0",
+               "text":"模拟画面标记","pixel_norm":[0.5,0.5],"rev":1}
+    },
+    {
+      "type": "Command",
+      "data": {
+        "op_id": "flight1", "room_id": "test", "actor_id": "host", "resource_id": "m1:12",
+        "base_rev": 0, "type": "flight.anchor",
+        "payload": {"frame_id": "m1:12", "rev": 0, "kind": "hit", "point": [0.5, 0.2, 0.3]}
+      }
+    },
+    {
+      "type": "FlightColor",
+      "data": {"frame_id": "m1:12", "color": "#ff5643", "rev": 0}
+    },
+    {
       "type": "SportConfig",
       "data": {
         "id": "badminton-doubles",
@@ -260,6 +277,8 @@
     {
       "type": "Branch",
       "data": {
+        "frame_id": "m1:30",
+        "rally_id": "opening",
         "id": "b1",
         "match_id": "match1",
         "reference_revision": "r1",

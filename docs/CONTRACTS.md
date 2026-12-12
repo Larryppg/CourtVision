@@ -59,3 +59,17 @@ HTTP统一错误结构Error，401未登录、403越权、404无资源、409过�
 返回值分别列出房间帧、源片帧、房间 PTS、源 PTS 和源时间基，以及原始像素、模型分数、当前来源、人工修订版本与状态。`ball_track_revision` 随房间快照通知其他会话。导出一拍附带该帧的 `ball_track_evidence`，拍内的显式人工观测保留在 `ball_evidence`，在录像上优先显示。空中球使用视频像素层。设置 `BALL_TRACK_ENABLED=false` 可独立关闭本功能。[导入验证与权限测试](../src/tests/test_ball_track.py)
 
 上传包格式以 [v1 JSON Schema](../src/packages/contracts/wfbar-ball.v1.schema.json) 为准。`bundle_sha256` 用于识别服务端规范化后的包内容。本地试验另记录原始导入文件的字节 SHA-256。
+
+### 单机位估算回放
+
+`GET /api/v1/rooms/{room_id}/flight` 需要原片权限。关闭时返回 `{enabled:false}`。启用时 `courtvision.flight.v1` 返回 `media_id,rev,simulated,anchors,segments,anchor_revs,warnings`。每段含起止帧序、起止毫秒、起拍 frame_id、拍号、颜色及版本、估计方式和按原始展示帧排列的 samples。按帧序区分重复 PTS。共有击球帧属于后一拍。每个 point 为无量纲 [横向比例,从近到底线的纵向比例,相对场宽的高度]。图像拟合与端点估算分别为 `image_fit` 和 `anchor_estimate`，均不写入球员轨迹或原始球点。可选 `model_pixel` 是本机预备包内该帧的直接候选，缺失时不补。
+
+Command/Event 增量支持 `flight.anchor` 和 `flight.color`。两者的 resource_id 和 payload.frame_id 必须相同并指向本房间原始帧，payload.rev 等于 base_rev。设点使用 `kind=hit` 和正高度，落地使用 `kind=landing` 和零高度，撤销使用 `kind=reset,point=null`。颜色指向起拍帧，使用 `color="#ff574a"` 等六位十六进制色。房主和有素材权限的编辑可改，观察者只读。两个命令分别按帧独立版本比较、幂等写入和广播，重开恢复。快照外层 `flight_revision` 用于失效通知。旧房间缺失字段按空记录与版本零读取，首次写入时补齐，无需重写历史 SQLite 数据。[操作与实测](FLIGHT.md)
+
+### v1.2.0 · 帧、回合和报告
+
+- 普通 Annotation 可带 `frame_id`。服务端核对原片展示帧和 `t_ms`。画面点和帧一起保存。仅编辑文字时保留原帧，重新选点才更新锚点。旧批注按毫秒唯一命中时补帧引用，重复或未命中仅保留时间。逐拍和行动已有专用字段，不能再传普通批注帧。
+- Branch 可带 `rally_id` 和独立方案的 `frame_id`。逐拍方案继续采用 `shot_ref` 及 `shot_frame_id`，创建时服务端固定所属回合，编辑不能改锚。旧分支优先按关联拍查回合，纯时间分支仅以原锚时间核对区间。新旧字段的兼容转换仅在读取或下一次显式命令执行，无 SQLite DDL 变更。未授权原片的会话仅可见独立的纯假设。
+- `GET /api/v1/matches/{id}/report` 继续鉴权。选区 `rally_id` 含两端，`branch_id` 需要同回合且原锚在区间内，否则返回 422。普通批注在 `annotations`，行动在 `shots[].actions`，假设和参考版本在 `branch`。差值 `tactics.difference` 不可用时为 null，有效时 gained、lost、overlap 分别为新增、让出和假设双人重叠占半场的比例。CSV 只导出球员统计。
+- 传 `shot_id` 导出选拍卡。可显式传 `compare_id` 和 `criteria`，服务端重新核对相似条件；未指定时优先同一结果所属队的丢分与救回。选拍卡只附选拍、相应行动和匹配的假设方案，多个方案需指定 `branch_id` 才会展示补位结果。回合范围内不自动引入外部拍。HTML 完全离线，打印默认只呈现卡片。
+- `GET /api/v1/examples/status` 返回两项示例的 ready、missing 和可选 error。仅返回固定文件名，不读取用户房间。邀请接口仍仅限 Host，在同源私网 IPv4 场景可附 `qr` PNG 数据 URL。二维码只编码原邀请片段，原片授权默认关闭。

@@ -1,7 +1,9 @@
 import { useEffect, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent, type ReactNode, type RefObject } from "react";
 import { createPortal } from "react-dom";
+import { trackingColors } from "./playerColors";
 import { outcomeText, type Shot } from "./shotTypes";
-import { activeCalibration, newId, request, timecode, type Branch, type Point, type Position, type Rally, type Snapshot } from "./api";
+import { newId, request, timecode, type Branch, type Point, type Rally, type Snapshot } from "./api";
+import { CoverageMap, branchSide, includesTime, inReport, observed, onCourt, otherTeam, useReference } from "./coverage";
 
 export interface TacticsHandle {
   markers: ReactNode;
@@ -26,24 +28,6 @@ interface ReportPlayer {
   point_bins: Record<string, number>; dwell_bins: Record<string, number> | null;
 }
 
-function previewCoverage(positions: Position[], speed: number, seconds: number, half: "near" | "far") {
-  if (!positions.length) return null;
-  const range = speed * seconds;
-  const start = half === "near" ? 0 : 6.7;
-  let union = 0;
-  let overlap = 0;
-  for (let y = start; y < start + 6.7; y += .25) {
-    const dy = Math.min(.25, start + 6.7 - y);
-    for (let x = 0; x < 6.1; x += .25) {
-      const dx = Math.min(.25, 6.1 - x);
-      const hits = positions.filter((item) => Math.hypot(item.xy_m[0] - x - dx / 2, item.xy_m[1] - y - dy / 2) <= range).length;
-      if (hits) union += dx * dy;
-      if (hits > 1) overlap += dx * dy;
-    }
-  }
-  return { union: Math.min(1, union / (6.1 * 6.7)), overlap: Math.min(1, overlap / (6.1 * 6.7)) };
-}
-
 function markerStyle(point: Point): CSSProperties {
   return { left: `${point[0] / 6.1 * 100}%`, top: `${(1 - point[1] / 13.4) * 100}%` };
 }
@@ -56,13 +40,21 @@ function fromPointer(event: ReactPointerEvent<HTMLButtonElement>): Point {
 }
 const percent = (value: number) => `${(value * 100).toFixed(1)}%`;
 
-export function Tactics({ motionMount, seekGap, onReportShot, refHandle, onVisualUpdate, snapshot, tMs, rally, token, useTactics, showHeat, command }: {
+export function Tactics({ motionMount, seekGap, onReportShot, refHandle, onVisualUpdate, snapshot, tMs, frameId, rally, token, useTactics, showHeat, command }: {
+  frameId?: string;
   onReportShot: (shot: Shot, destination: "video" | "shot") => void;
   motionMount: HTMLDivElement | null; seekGap?: (ms: number) => void;
   refHandle: RefObject<TacticsHandle | null>; onVisualUpdate: () => void; snapshot: Snapshot;
   tMs: number; rally: Rally | null; token: string; useTactics: () => void; showHeat: () => void; command: BranchCommand;
 }) {
-  const [branch, setBranch] = useState<Branch | null>(null);
+  const [chosen, setBranch] = useState<Branch | null>(null);
+  const newer = chosen?.state === "SAVED" && snapshot.room.branches.find(b => b.id === chosen.id && b.rev > chosen.rev);
+  const current = newer || chosen;
+  const branch = current && current.state !== "ARCHIVED" && inReport(current, snapshot, rally) ? current : null;
+  useEffect(() => {
+    if (chosen && !branch) setBranch(null);
+    else if (newer) setBranch(newer);
+  }, [chosen, branch, newer]);
   const [selected, setSelected] = useState("");
   const [pending, setPending] = useState(false);
   const [report, setReport] = useState<ReviewReport | null>(null);
@@ -76,31 +68,33 @@ export function Tactics({ motionMount, seekGap, onReportShot, refHandle, onVisua
   const update = useRef(onVisualUpdate);
   update.current = onVisualUpdate;
   const { players } = snapshot.match;
-  const savedBranches = snapshot.room.branches.filter((item) => item.state !== "ARCHIVED");
+  const savedBranches = snapshot.room.branches.filter(item => item.state === "SAVED" && inReport(item, snapshot, rally));
   const canEdit = snapshot.role !== "viewer";
-  const team = branch?.half === "far" ? "B" : "A";
+  const options = snapshot.rallies.filter(r => includesTime(r, tMs));
+  const currentRally = rally ?? (options.length === 1 ? options[0] : null);
+  const ambiguous = !rally && options.length > 1;
+  const outside = rally && !includesTime(rally, tMs);
+  const currentNear = currentRally ? snapshot.rally_sides?.[currentRally.id]?.near_team ?? "A" : "A";
+  const {near,team,half} = branch ? branchSide(branch,snapshot,rally) : {near:currentNear,team:currentNear,half:"near" as const};
+  const reference = useReference(snapshot, branch, token);
   const teammates = players.filter((player) => player.team === team);
   const playerId = teammates.some((player) => player.id === selected) ? selected : teammates[0]?.id;
   const revision = snapshot.room.revision;
-  const accepted = activeCalibration(snapshot, tMs);
   const [positionMode, setPositionMode] = useState(false);
 
   function start() {
-    const samples = accepted ? revision?.samples.filter((sample) => sample.t_ms === tMs && sample.xy_m && sample.state === "observed"
-      && activeCalibration(snapshot, tMs, sample.calibration_id) && sample.xy_m[0] >= 0 && sample.xy_m[0] <= 6.1 && sample.xy_m[1] >= 0 && sample.xy_m[1] <= 13.4) ?? [] : [];
-    const actual = players.filter((player) => player.team === "A").flatMap((player) => {
-      const found = samples.find((sample) => sample.player_id === player.id);
-      return found?.xy_m ? [{ player_id: player.id, xy_m: found.xy_m, source: "actual_reference" as const }] : [];
-    });
+    if (ambiguous || outside) return;
+    const actual = observed(snapshot, revision, tMs, currentNear, frameId).filter(onCourt);
     setBranch({ id: newId(), match_id: snapshot.match.id, reference_revision: actual.length ? revision!.id : null,
-      t_ms: tMs, rev: 0, state: "DRAFT", positions: actual, speed_m_s: 3, window_s: 1, half: "near" });
+      rally_id:currentRally?.id, frame_id:frameId, t_ms: tMs, rev: 0, state: "DRAFT", positions: actual, speed_m_s: 3, window_s: 1, half: "near" });
     setPositionMode(true);
     useTactics();
   }
 
   const path = reportPath("json");
   const geometryKey = JSON.stringify(snapshot.calibrations ?? snapshot.calibration);
-  const shotVersions = snapshot.room.annotations.filter(a => a.shot || a.shot_ref).map(a => a.id + ":" + a.rev).join(",");
+  const shotVersions = JSON.stringify([snapshot.room.annotations.map(a => [a.id, a.rev]), snapshot.rally_sides,
+    snapshot.room.branches.map(b => [b.id,b.rev]), rally?.start_ms, rally?.end_ms]);
   useEffect(() => {
     setReport(null);
     if (!sample && !reportOpened) return;
@@ -121,16 +115,18 @@ export function Tactics({ motionMount, seekGap, onReportShot, refHandle, onVisua
 
   useEffect(() => {
     function placeFor(id: string, point: Point) {
-      setBranch((current) => current && ({ ...current, positions: [...current.positions.filter((item) => item.player_id !== id), { player_id: id, xy_m: boundPoint(point), source: "hypothesis" }] }));
+      setBranch((current) => current && ({ ...current, state:"DRAFT", positions: [...current.positions.filter((item) => item.player_id !== id), { player_id: id, xy_m: boundPoint(point), source: "hypothesis" }] }));
     }
     refHandle.current = {
       place(point) { if (branch && playerId && positionMode && canEdit) placeFor(playerId, point); },
       heat: heatBins && Object.keys(heatBins).length > 0 ? <HeatLayer bins={heatBins} /> : null,
       heatLabel: heatBins && Object.keys(heatBins).length > 0 ? `${heatName} · ${heatMode === "points" ? densityLabel : "有效驻留时间"} · 0.25 m 网格` : undefined,
       markers: branch?.positions.map((position) => {
-        const player = players.find((item) => item.id === position.player_id);
+        const slot = players.findIndex((item) => item.id === position.player_id);
+        const player = players[slot];
+        const style = { ...markerStyle(position.xy_m), background: trackingColors[slot] };
         return canEdit ? <button className="marker player" key={position.player_id} data-team={player?.team} data-source={position.source}
-          aria-label={`${player?.name ?? "球员"}站位，可拖动或用方向键移动`} style={markerStyle(position.xy_m)}
+          aria-label={`${player?.name ?? "球员"}站位，可拖动或用方向键移动`} style={style}
           onPointerDown={(event) => { event.stopPropagation(); event.currentTarget.setPointerCapture(event.pointerId); setSelected(position.player_id); }}
           onPointerMove={(event) => { if (event.currentTarget.hasPointerCapture(event.pointerId)) placeFor(position.player_id, fromPointer(event)); }}
           onKeyDown={(event) => {
@@ -140,7 +136,7 @@ export function Tactics({ motionMount, seekGap, onReportShot, refHandle, onVisua
             event.preventDefault(); event.stopPropagation();
             placeFor(position.player_id, [position.xy_m[0] + step[0], position.xy_m[1] + step[1]]);
           }}>{player?.name}</button>
-          : <span className="marker player" key={position.player_id} data-team={player?.team} data-source={position.source} style={markerStyle(position.xy_m)}>{player?.name}</span>;
+          : <span className="marker player" key={position.player_id} data-team={player?.team} data-source={position.source} style={style}>{player?.name}</span>;
       }),
     };
     update.current();
@@ -148,16 +144,15 @@ export function Tactics({ motionMount, seekGap, onReportShot, refHandle, onVisua
 
   function setHalf(half: "near" | "far") {
     if (!branch) return;
-    const nextTeam = half === "near" ? "A" : "B";
-    const current = branch.positions.filter((position) => players.find((player) => player.id === position.player_id)?.team === nextTeam);
-    const reference = branch.reference_revision === revision?.id ? revision?.samples.filter((sample) => sample.state === "observed" && sample.t_ms === branch.t_ms && sample.xy_m && activeCalibration(snapshot, branch.t_ms, sample.calibration_id)) ?? [] : [];
-    const positions = players.filter((player) => player.team === nextTeam).flatMap((player) => {
-      const edited = current.find((position) => position.player_id === player.id);
-      if (edited) return [edited];
-      const sample = reference.find((item) => item.player_id === player.id && item.xy_m && item.xy_m[0] >= 0 && item.xy_m[0] <= 6.1 && item.xy_m[1] >= 0 && item.xy_m[1] <= 13.4);
-      return sample?.xy_m ? [{ player_id: player.id, xy_m: sample.xy_m, source: "actual_reference" as const }] : [];
-    });
-    setBranch({ ...branch, half, positions });
+    const nextTeam = half === "near" ? near : otherTeam(near);
+    const ids = new Set(players.filter(p => p.team === nextTeam).map(p => p.id));
+    const base = branch.reference_revision ? reference : branch.state === "DRAFT" ? revision : null;
+    const positions = branch.positions.filter(p => ids.has(p.player_id));
+    const available = observed(snapshot, base, branch.t_ms, nextTeam, branch.shot_frame_id ?? branch.frame_id).filter(onCourt);
+    for (const position of available) {
+      if (!positions.some(p => p.player_id === position.player_id)) positions.push(position);
+    }
+    setBranch({ ...branch, state:"DRAFT", half, positions, reference_revision:available.length ? base!.id : branch.reference_revision });
   }
 
   async function save() {
@@ -174,7 +169,7 @@ export function Tactics({ motionMount, seekGap, onReportShot, refHandle, onVisua
   function reportPath(format: string) {
     const query = new URLSearchParams({ format });
     if (rally?.id) query.set("rally_id", rally.id);
-    if (branch?.state === "SAVED") query.set("branch_id", branch.id);
+    if (branch?.state === "SAVED" && savedBranches.some(b => b.id === branch.id)) query.set("branch_id", branch.id);
     return `/matches/${encodeURIComponent(snapshot.match.id)}/report?${query}`;
   }
 
@@ -191,12 +186,8 @@ export function Tactics({ motionMount, seekGap, onReportShot, refHandle, onVisua
     finally { setReportPending(false); }
   }
 
-  const coverage = branch && previewCoverage(branch.positions, branch.speed_m_s, branch.window_s, branch.half);
-  const actualPositions = branch?.reference_revision && branch.reference_revision === revision?.id
-    ? revision.samples.flatMap((sample) => sample.state === "observed" && sample.t_ms === branch.t_ms && sample.xy_m
-      && teammates.some((player) => player.id === sample.player_id) && activeCalibration(snapshot, branch.t_ms, sample.calibration_id)
-      ? [{ player_id: sample.player_id, xy_m: sample.xy_m, source: "actual_reference" as const }] : []) : [];
-  const actualCoverage = branch && previewCoverage(actualPositions, branch.speed_m_s, branch.window_s, branch.half);
+  const actualPositions = branch ? observed(snapshot, reference, branch.t_ms, team, branch.shot_frame_id ?? branch.frame_id) : [];
+  const proposed = branch?.positions.filter(p => teammates.some(t => t.id === p.player_id)) ?? [];
   const sourceCoverage = report?.coverage;
   const paired = report?.partner_spacing?.filter((spacing) => spacing.t_ms === tMs);
   return <>
@@ -222,22 +213,23 @@ export function Tactics({ motionMount, seekGap, onReportShot, refHandle, onVisua
         </details>
       </>}
     </section>, motionMount)}
-    <section className="panel detail"><h2>战术分支</h2><div className="detail-body">
-      <div className="actions">{canEdit && <button className="primary" onClick={start}>{snapshot.media ? "从当前帧创建" : "创建战术分支"}</button>}{savedBranches.length > 0 && <label>保存的分支<select value={savedBranches.some(({ id }) => id === branch?.id) ? branch?.id : ""} onChange={(event) => {
+    <section id="branches" className="panel detail"><h2>战术分支</h2><div className="detail-body">
+      {(outside || ambiguous) && <p className="muted">{outside ? "当前帧不在所选回合内，请返回该回合或取消选择。" : "当前帧属于多个回合，请先选择回合。"}</p>}
+      <div className="actions">{canEdit && <button className="primary" disabled={!!outside || ambiguous} onClick={start}>{snapshot.media ? "从当前帧创建" : "创建战术分支"}</button>}{savedBranches.length > 0 && <label>保存的分支<select value={savedBranches.some(({ id }) => id === branch?.id) ? branch?.id : ""} onChange={(event) => {
         const chosen = savedBranches.find(({ id }) => id === event.target.value);
         setBranch(chosen ?? null); setPositionMode(false); useTactics();
       }}><option value="">选择分支</option>{savedBranches.map((item, index) => <option key={item.id} value={item.id}>分支 {index + 1} · {timecode(item.t_ms)} · v{item.rev}</option>)}</select></label>}</div>
       {branch ? <>
         <p className="muted">{timecode(branch.t_ms)} · {branch.reference_revision ? "绑定已发布轨迹" : "纯战术假设"}</p>
-        <div className="field-pair"><label>覆盖半场<select value={branch.half} onChange={(event) => setHalf(event.target.value as Branch["half"])} disabled={!canEdit}><option value="near">近端 · 蓝队</option><option value="far">远端 · 橙队</option></select></label><label>布置球员<select value={playerId} disabled={!canEdit} onChange={(event) => { setSelected(event.target.value); setPositionMode(true); useTactics(); }}>{teammates.map((player) => <option key={player.id} value={player.id}>{player.name}</option>)}</select></label></div>
-        <div className="field-pair"><label>速度 (m/s)<input type="number" value={branch.speed_m_s} min="0" max="8" step="0.1" disabled={!canEdit} onChange={(event) => setBranch({ ...branch, speed_m_s: Math.max(0, Math.min(8, Number(event.target.value))) })} /></label><label>时间窗 (s)<input type="number" value={branch.window_s} min="0" max="5" step="0.1" disabled={!canEdit} onChange={(event) => setBranch({ ...branch, window_s: Math.max(0, Math.min(5, Number(event.target.value))) })} /></label></div>
+        <div className="field-pair"><label>覆盖半场<select value={half} onChange={(event) => setHalf(event.target.value as Branch["half"])} disabled={!canEdit}><option value="near">近端 · {near} 队</option><option value="far">远端 · {otherTeam(near)} 队</option></select></label><label>布置球员<select value={playerId} disabled={!canEdit} onChange={(event) => { setSelected(event.target.value); setPositionMode(true); useTactics(); }}>{teammates.map((player) => <option key={player.id} value={player.id}>{player.name}</option>)}</select></label></div>
+        <div className="field-pair"><label>速度 (m/s)<input type="number" value={branch.speed_m_s} min="0" max="8" step="0.1" disabled={!canEdit} onChange={(event) => setBranch({ ...branch, state:"DRAFT", speed_m_s: Math.max(0, Math.min(8, Number(event.target.value))) })} /></label><label>时间窗 (s)<input type="number" value={branch.window_s} min="0" max="5" step="0.1" disabled={!canEdit} onChange={(event) => setBranch({ ...branch, state:"DRAFT", window_s: Math.max(0, Math.min(5, Number(event.target.value))) })} /></label></div>
         {canEdit && <div className="actions"><button aria-pressed={positionMode} onClick={() => { setPositionMode(!positionMode); useTactics(); }}>{positionMode ? "请在球场上布置站位" : "布置站位"}</button><button className="primary" disabled={pending || !branch.positions.length} onClick={() => void save()}>保存分支</button></div>}
-        {coverage ? <div className="metrics"><div><span>覆盖</span><strong>{percent(coverage.union)}</strong></div><div><span>重叠</span><strong>{branch.positions.length >= 2 ? percent(coverage.overlap) : "—"}</strong></div><div><span>空缺</span><strong>{percent(1 - coverage.union)}</strong></div></div> : <p className="muted">添加站位后显示覆盖估计。</p>}
-        {actualCoverage && <p className="muted">相同参数下的实际站位 · 覆盖 {percent(actualCoverage.union)}{actualPositions.length >= 2 ? ` · 重叠 ${percent(actualCoverage.overlap)}` : ""} · 空缺 {percent(1 - actualCoverage.union)}</p>}
+        <CoverageMap branch={branch} half={half} team={team} actual={actualPositions} proposed={proposed}/>
+        {branch.state === "DRAFT" && <p className="muted">草稿尚未保存，报告不包含本次调整。</p>}
       </> : <p className="muted">尚未选择战术分支。</p>}
     </div></section>
-    {snapshot.media && <section className="panel detail"><h2>复盘报告</h2><div className="detail-body">
-      <p className="muted">{rally ? `回合 ${timecode(rally.start_ms)} – ${timecode(rally.end_ms)}` : "录像全段"} · 导出包含来源、覆盖率和版本。</p>
+    {snapshot.media && <section id="report" className="panel detail"><h2>复盘报告</h2><div className="detail-body">
+      <p className="muted">{rally ? `回合 ${timecode(rally.start_ms)} – ${timecode(rally.end_ms)}` : "录像全段"} · JSON 和 HTML 包含批注、逐拍记录及所选已保存方案。CSV 仅含统计摘要。</p>
       <div className="actions"><button disabled={reportPending} onClick={() => { setReportOpened(true); setRetry(n => n + 1); }}>查看分析</button>{(["json", "csv", "html"] as const).map((format) => <button key={format} disabled={reportPending} onClick={() => void download(format)}>导出 {format.toUpperCase()}</button>)}</div>
       {reportError && <p className="error" role="alert">{reportError}</p>}
       {report && <div className="form-stack">

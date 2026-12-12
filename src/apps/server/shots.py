@@ -111,6 +111,10 @@ def read_shots(store, db, state):
         for entry in state["branches"].values():
             b = entry["value"]
             ref = b.get("shot_ref")
+            if b.get("rally_id", saved["rally_id"]) != saved["rally_id"]:
+                continue
+            if b.get("frame_id", f["frame_id"]) != f["frame_id"]:
+                continue
             if ref == a["id"] or (not ref and b["t_ms"] == f["t_ms"]):
                 anchor = resolve_frame(frames, b["shot_frame_id"]) if ref else None
                 branches.append(dict(**b, link_method="shot_id" if ref else "legacy_time",

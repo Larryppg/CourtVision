@@ -8,6 +8,10 @@
 
 - [x] **Status: DONE** | Owner: A | 私有仓库源码整理与本地回归，核查提交身份和本地数据隔离。独立于 A23 正式发布。
 
+- [x] **Status: DONE** | Owner: A | UI-1 · A01/A05 后续。按用户指定的 Apple Design Skill 改进首页、复盘工作台、移动布局与无障碍交互。[界面说明](product/ui/README.md)与[浏览器回归](src/tests/e2e/interface.spec.ts)。
+
+- [x] **Status: DONE** | Owner: A | UI-2 · 球馆绿配色。已统一首页与复盘外观、双打队色、球路及候选标记，保留已有布局、交互和已保存的球路颜色。[界面说明](product/ui/README.md)与[配色回归](src/tests/e2e/palette.spec.ts)。
+
 ## A01 | 初始化可运行仓库
 
 - [x] **Status: DONE** | Owner: A | Priority: P0 | Stage: M0
@@ -1285,3 +1289,9 @@
 
 - [x] BALL-1 · BD12 Rally 10 后场二维球候选离线导入、源 PTS 对齐、断线、暂停修订及首页真片验收。两位独立 Agent 完成交叉找帧计时，见[记录](src/tests/vision/BALL-REVIEW.md)。
 - [ ] 下一阶段先验证触球候选定位，在陌生授权原片做真人找拍计时、独立标注与 T06 评估。连续全场录像另计切回合工时。
+
+- [x] **Status: DONE** | Owner: A | FLIGHT-1 · 依赖 A02/A05/A09、SHOT-1、BALL-1。单机位逐拍估算、四视角同帧切换、独立改色、保存和手工设点。已用 Rally 19 和独立上传的 Rally 12 真片验证。[操作与证据](docs/FLIGHT.md)
+
+- [x] **Status: DONE** | Owner: A | SPRINT-1 · 交接指定 A05/A06/A18/A19、SHOT 后续。回合归属与换边、批注和报告、素材与邀请提示、快速标拍补录、补位差异与搭档卡，本地回归及排练。
+
+- [ ] **Status: IN_PROGRESS** | Owner: A | FLIGHT-2 · 复核 BD12 四段实拍，补有证据的估算端点、单拍覆盖与定位提示，主俯视观测与四视角同帧回放，原片和自带录像回归。

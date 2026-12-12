@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 
 const film = 'src/tests/vision/local-data/drone-study/BD12-four-rallies.mp4';
 const button = (page: Page, name: string) => page.getByRole('button', {name, exact: true});
@@ -88,8 +88,19 @@ test('首页四回合真片，分区检索、攻守对照、分支与可追溯�
     await peer.getByRole('button',{name:/回跳原片/}).last().click();
     await expect(peer.locator('.workspace-grid')).toContainText('帧 266 / 1007');
   } finally { await peer.close(); }
+  await page.getByLabel('我的下场调整').fill('试验方案：听到搭档喊封网后，我先守中后场。');
+  await button(page,'保存我的调整').click();
+  await expect(page.locator('.shot-actions')).toContainText('听到搭档喊封网');
   await button(page,'检索相似片段').click();
   await expect(results(page).locator('article')).toHaveCount(3);
+  await saved.getByRole('button',{name:'并排回看'}).click();
+  const exported=page.waitForEvent('download');
+  await button(page,'导出搭档复盘卡').click();
+  const card=await exported;
+  await card.saveAs(info.outputPath('doubles-card.html'));
+  const body=readFileSync(await card.path(),'utf8');
+  for(const text of ['我封网时喊一声','听到搭档喊封网','丢分','成功救回','纯战术示意'])expect(body).toContain(text);
+  expect(body).not.toContain('近白守前，近蓝偏左靠后');
   await page.getByLabel('双人站位分区').check();
   await button(page,'检索相似片段').click();
   await expect(results(page)).toContainText('当前拍缺少证据');

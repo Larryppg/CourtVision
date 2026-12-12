@@ -21,6 +21,7 @@ export interface Media {
 }
 export interface Rally { id: string; start_ms: number; end_ms: number; media_id: string }
 export interface Annotation {
+  frame_id?: string;
   id: string; media_id: string; actor_id: string; t_ms: number;
   text: string; pixel_norm: Point | null; rev: number;
   shot?: {frame_id:string;rally_id:string};
@@ -30,6 +31,8 @@ export interface Position {
   player_id: string; xy_m: Point; source: "hypothesis" | "actual_reference";
 }
 export interface Branch {
+  frame_id?: string;
+  shot_ref?: string; shot_frame_id?: string; rally_id?: string;
   id: string; match_id: string; reference_revision: string | null;
   t_ms: number; positions: Position[]; speed_m_s: number; window_s: number;
   half: "near" | "far"; rev: number; state: "SAVED" | "DRAFT" | "ARCHIVED";

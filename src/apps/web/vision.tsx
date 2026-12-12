@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import { trackingColors } from "./playerColors";
 import { request, timecode, type Calibration, type Sample, type Frame, type Media, type Observation, type Player, type Point } from "./api";
 
 type Status = "QUEUED" | "RUNNING" | "SUCCEEDED" | "FAILED" | "CANCELED" | "STALE";
@@ -21,7 +22,6 @@ interface JobState {
 }
 const statusLabels: Record<Status, string> = { QUEUED: "排队中", RUNNING: "正在跟踪", SUCCEEDED: "跟踪完成", FAILED: "跟踪失败", CANCELED: "已取消", STALE: "结果已过期" };
 const states: Record<string, string> = {observed: "可见", ambiguous: "身份待确认", lost: "漏检 / 遮挡", missing: "已标记不可见", uninitialized: "等待四人绑定", interpolated: "插值估计"};
-export const trackingColors = ["#73d7ff", "#acffb7", "#ffc286", "#f8a4fa"];
 
 export function useVision(matchId: string | undefined, media: Media | null | undefined, token: string, observationCount: number, example: boolean) {
   const [readiness, setReadiness] = useState<Readiness | null>(null);

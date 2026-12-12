@@ -1,0 +1,10 @@
+{
+  "sha256": "cf32c8add78186078481653b0e50451589f7522fc2b658e058ed8abb942f42b1",
+  "anchors": [
+    {"frame_index": 53, "point": [0.458, 0.368, 0.175], "pixel": null, "kind": "hit"},
+    {"frame_index": 75, "point": [0.363, 0.645, 0.16], "pixel": [1754, 607], "kind": "hit"},
+    {"frame_index": 109, "point": [0.894, 0.125, 0.175], "pixel": [2850, 1160], "kind": "hit"},
+    {"frame_index": 133, "point": [0.85, 0.62, 0.35], "pixel": [2357, 383], "kind": "hit"},
+    {"frame_index": 142, "point": [0.536, 0.25, 0], "pixel": [1975, 1235], "kind": "landing"}
+  ]
+}

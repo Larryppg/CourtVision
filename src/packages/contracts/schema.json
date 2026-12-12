@@ -662,6 +662,8 @@
     "Branch": {
       "type": "object",
       "properties": {
+        "frame_id": {"type": "string", "minLength": 1},
+        "rally_id": {"type": "string", "minLength": 1},
         "shot_ref": {"type": "string", "minLength": 1},
         "shot_frame_id": {"type": "string", "minLength": 1},
         "id": {
@@ -738,6 +740,7 @@
     "Annotation": {
       "type": "object",
       "properties": {
+        "frame_id": {"type": "string", "minLength": 1},
         "id": {
           "type": "string",
           "minLength": 1
@@ -887,7 +890,9 @@
             "annotation.upsert",
             "branch.upsert",
             "revision.publish",
-            "rally.side"
+            "rally.side",
+            "flight.anchor",
+            "flight.color"
           ]
         },
         "payload": {
@@ -984,7 +989,8 @@
               }
             }
           }
-        }
+        },
+        {"$ref": "#/$defs/FlightPayload"}
       ]
     },
     "Event": {
@@ -1020,7 +1026,9 @@
             "annotation.upsert",
             "branch.upsert",
             "revision.publish",
-            "rally.side"
+            "rally.side",
+            "flight.anchor",
+            "flight.color"
           ]
         },
         "payload": {
@@ -1118,7 +1126,8 @@
               }
             }
           }
-        }
+        },
+        {"$ref": "#/$defs/FlightPayload"}
       ]
     },
     "Ack": {
@@ -1417,6 +1426,51 @@
         "zones"
       ],
       "additionalProperties": false
+    },
+    "FlightPayload": {
+      "allOf": [
+        {
+          "if": {"properties": {"type": {"const": "flight.anchor"}}},
+          "then": {"properties": {"payload": {"$ref": "#/$defs/FlightAnchor"}}}
+        },
+        {
+          "if": {"properties": {"type": {"const": "flight.color"}}},
+          "then": {"properties": {"payload": {"$ref": "#/$defs/FlightColor"}}}
+        }
+      ]
+    },
+    "FlightAnchor": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["frame_id", "rev", "kind", "point"],
+      "properties": {
+        "frame_id": {"type": "string", "minLength": 1},
+        "rev": {"type": "integer", "minimum": 0},
+        "kind": {"enum": ["hit", "landing", "reset"]},
+        "point": {
+          "oneOf": [
+            {"type": "null"},
+            {
+              "type": "array", "minItems": 3, "maxItems": 3,
+              "prefixItems": [
+                {"type": "number", "minimum": -0.25, "maximum": 1.25},
+                {"type": "number", "minimum": -0.25, "maximum": 1.25},
+                {"type": "number", "minimum": 0, "maximum": 1}
+              ]
+            }
+          ]
+        }
+      }
+    },
+    "FlightColor": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["frame_id", "rev", "color"],
+      "properties": {
+        "frame_id": {"type": "string", "minLength": 1},
+        "rev": {"type": "integer", "minimum": 0},
+        "color": {"type": "string", "pattern": "^#[0-9a-fA-F]{6}$", "maxLength": 7}
+      }
     },
     "RallySide": {
       "type": "object",

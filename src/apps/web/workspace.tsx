@@ -1,13 +1,18 @@
 import { useCallback, useEffect, useRef, useState, type CSSProperties, type FormEvent, type PointerEvent as ReactPointerEvent } from "react";
 import { activeCalibration, ApiError, frameTime, nearestFrame, newId, request, roles, sourceLabel, timecode, type Annotation, type Credentials, type Frame, type Playback, type Point, type Rate, type Rally, type Sample, type Snapshot } from "./api";
 import { CourtTemplate, Topbar } from "./main";
+import { Icon } from "./icons";
 import { useRoom } from "./room";
 import { GeometryTools, type GeometryHandle } from "./geometry";
 import { Tactics, type TacticsHandle } from "./tactics";
 import { Shots } from "./shots";
-import { trackingColors, currentTrails, projectedTracking, TrackingOverlay, useVision, VisionReview, type VisionCandidate } from "./vision";
+import { FlightReplay } from "../../packages/flight/FlightReplay";
+import { currentTrails, projectedTracking, TrackingOverlay, useVision, VisionReview, type VisionCandidate } from "./vision";
+import { courtTrailColors, trackingColors } from "./playerColors";
 
 type Toast = { text: string; error?: boolean };
+type Pin = { point: Point; t_ms: number; frame_id: string };
+type Boundary = { edge: "start" | "end"; ms: number };
 interface ReplayStatus { index: number; ms: number; playing: boolean; rate: Rate }
 const rates = [0.25, 0.5, 1, 1.5, 2] as const;
 const emptyReplay: ReplayStatus = { index: 0, ms: 0, playing: false, rate: 1 };
@@ -42,11 +47,14 @@ export function Workspace({ credentials, onClose, onAuthorizationLost, remember 
   const [modal, setModal] = useState<"" | "upload" | "invite">("");
   const [follow, setFollow] = useState(credentials.role !== "host");
   const [followPending, setFollowPending] = useState(false);
-  const [annoPin, setAnnoPin] = useState<Point | null>(null);
+  const [annoPin, setAnnoPin] = useState<Pin | null>(null);
+  const [boundary, setBoundary] = useState<Boundary>();
+  const [markRequest, setMarkRequest] = useState(0);
   const [pinning, setPinning] = useState(false);
   const [visionCandidate, setVisionCandidate] = useState<VisionCandidate | null>(null);
   const [reviewCandidates, setReviewCandidates] = useState(false);
-  const [rally, setRally] = useState<Rally | null>(null);
+  const [rallyId, setRallyId] = useState("");
+  const rally = snapshot?.rallies.find(item => item.id === rallyId) ?? null;
   const [mobile, setMobile] = useState<"video" | "court">("video");
   const [courtLayer, setCourtLayer] = useState<"observations" | "tactics" | "heat">("observations");
   const [motionMount, setMotionMount] = useState<HTMLDivElement | null>(null);
@@ -224,9 +232,25 @@ export function Workspace({ credentials, onClose, onAuthorizationLost, remember 
     await commitPlayback({ position_ms: Math.round(Math.max(0, player.currentTime - offset) * 1000), playing: !player.paused, rate: player.playbackRate as Rate });
   }, [commitPlayback, follow, offset, role]);
 
+  const quick = useCallback((key: string) => {
+    const frame = frames[replay.index];
+    if (!frame || !metadataReady || !online || (follow && role !== "host")) return;
+    if (key === "m" && role !== "viewer") {
+      setMarkRequest(value => value + 1);
+      requestAnimationFrame(() => document.getElementById("shot-review")?.scrollIntoView({block:"start"}));
+    } else if ((key === "i" || key === "o") && role === "host") {
+      setBoundary({edge:key === "i" ? "start" : "end", ms:frame.t_ms});
+    }
+  }, [frames, replay.index, metadataReady, online, follow, role]);
+
   useEffect(() => {
     function hotkey(event: KeyboardEvent) {
       if (event.key === "Escape") { setPinning(false); setModal(""); return; }
+      if (event.ctrlKey || event.altKey || event.metaKey || event.isComposing || modal) return;
+      if (!event.repeat && /^[iom]$/i.test(event.key) && event.target instanceof HTMLElement &&
+          !event.target.closest("input:not([type=range]), textarea, select, [contenteditable]")) {
+        event.preventDefault(); quick(event.key.toLowerCase()); return;
+      }
       if (!(event.target instanceof HTMLElement) || event.target.closest("input, textarea, select, button, summary, [contenteditable]")) return;
       if (event.code === "Space" && video.current) { event.preventDefault(); void togglePlay(); }
       if (event.key === "ArrowLeft" && video.current) { event.preventDefault(); step(-1); }
@@ -234,7 +258,7 @@ export function Workspace({ credentials, onClose, onAuthorizationLost, remember 
     }
     window.addEventListener("keydown", hotkey);
     return () => window.removeEventListener("keydown", hotkey);
-  }, [step, togglePlay]);
+  }, [step, togglePlay, quick, modal]);
 
   function normalizedPoint(event: ReactPointerEvent<HTMLDivElement>): Point {
     const rect = event.currentTarget.getBoundingClientRect();
@@ -250,7 +274,14 @@ export function Workspace({ credentials, onClose, onAuthorizationLost, remember 
   const shotPins=snapshot.room.annotations.filter(n=>n.shot);
   const displayedRallies = snapshot.rallies ?? [];
   const activeCourtLayer = courtLayer === "tactics" ? tactics.current : null;
-  const visibleNotes = notes.filter((annotation) => annotation.pixel_norm && annotation.t_ms === now);
+  const visibleNotes = notes.filter(a => a.pixel_norm && (a.frame_id ? a.frame_id === activeFrame?.frame_id : a.t_ms === now));
+  function seekNote(note: Pick<Annotation,"t_ms"|"frame_id">) {
+    const index = frames.findIndex(f => f.frame_id === note.frame_id);
+    if (locked) setFollow(false);
+    setMobile("video");
+    video.current?.pause();
+    seek(note.t_ms, index < 0 ? undefined : index, !locked);
+  }
   const latestObservations = new Map((snapshot.observations ?? []).filter((observation) => observation.frame_id === activeFrame?.frame_id).map((observation) => [observation.player_id, observation]));
   const visibleObservations = [...latestObservations.values()].filter((observation) => observation.foot_px);
   const calibration = activeCalibration(snapshot, now);
@@ -275,24 +306,54 @@ export function Workspace({ credentials, onClose, onAuthorizationLost, remember 
   }
 
   return <>
-    <Topbar status={online ? "connected" : "offline"} connection={online ? "房间已连接" : "正在重连"}><button onClick={onClose}>房间列表</button></Topbar>
+    <Topbar status={online ? "connected" : "offline"} connection={online ? "房间已连接" : "正在重连"}
+      navigation={media && <nav className="tool-nav" aria-label="复盘工具">
+        <a href="#replay" onClick={() => setMobile("video")}>回放</a>
+        <a href="#shot-review">逐拍</a>
+        <a href="#rally-tools">回合</a>
+        <a href="#notes">批注</a>
+        <a href="#calibration">标定</a>
+        <a href="#branches">战术</a>
+        <a href="#report">报告</a>
+      </nav>}>
+      <button className="with-icon" onClick={onClose}><Icon name="list" size={17} />房间列表</button>
+    </Topbar>
     <main className="workspace">
-      <div className="workspace-heading"><div><p className="section-kicker">羽毛球双打 · {roles[role]}</p><h1>{snapshot.match.name}</h1></div><div className="actions">{role === "host" && <><button onClick={() => setModal(modal === "invite" ? "" : "invite")}>邀请队友</button>{!media && <button className="primary" onClick={() => setModal(modal === "upload" ? "" : "upload")}>导入录像</button>}</>}</div></div>
+      <div className="workspace-heading">
+        <div>
+          <p className="section-kicker">羽毛球双打 · {roles[role]}</p>
+          <h1>{snapshot.match.name}</h1>
+        </div>
+        {role === "host" && <div className="actions">
+          <button className="with-icon" aria-expanded={modal === "invite"} onClick={() => setModal(modal === "invite" ? "" : "invite")}>
+            <Icon name="people" size={18} />邀请队友
+          </button>
+          {!media && <button className="with-icon primary" aria-expanded={modal === "upload"} onClick={() => setModal(modal === "upload" ? "" : "upload")}>
+            <Icon name="upload" size={18} />导入录像
+          </button>}
+        </div>}
+      </div>
       {!online && <p className="banner" role="status">协作连接中断，系统正在重连。草稿需要在恢复后手动提交。</p>}
       {error && <p className="error" role="alert">{error}</p>}
       {toast && <p className={toast.error ? "error" : "banner"} role={toast.error ? "alert" : "status"}>{toast.text}</p>}
       {modal === "upload" && <Upload submit={async (body) => { const result = await transactFromMatch(credentials, body, refresh, setToast); if (result) setModal(""); }} />}
-      {modal === "invite" && <Invite submit={async (body) => { const result = await transact<{ token: string }>("/invites", body); return result.ok ? result.result.token : undefined; }} roomId={credentials.room_id} />}
-      <div className="mobile-view actions" aria-label="工作区视图"><button aria-pressed={mobile === "video"} onClick={() => setMobile("video")}>录像</button><button aria-pressed={mobile === "court"} onClick={() => setMobile("court")}>球场</button></div>
-      <div className={`workspace-grid show-${mobile}`}>
+      {modal === "invite" && <Invite submit={async (body) => { const result = await transact<Invitation>("/invites", body); return result.ok ? result.result : undefined; }} roomId={credentials.room_id} />}
+      <div className="mobile-view segments" role="group" aria-label="工作区视图">
+        <button aria-pressed={mobile === "video"} onClick={() => setMobile("video")}>录像</button>
+        <button aria-pressed={mobile === "court"} onClick={() => setMobile("court")}>球场</button>
+      </div>
+      <div className={`workspace-grid show-${mobile}`} id="replay">
         <section className="panel video-panel" aria-labelledby="video-title">
-          <div className="panel-heading"><h2 id="video-title">比赛录像</h2><span className="panel-meta">{media ? media.license_state === "synthetic" ? "模拟视频" : `${media.width_px} × ${media.height_px}` : "等待素材"}</span></div>
+          <div className="panel-heading"><h2 id="video-title"><Icon name="video" />比赛录像</h2><span className="panel-meta">{media ? media.license_state === "synthetic" ? "模拟视频" : `${media.width_px} × ${media.height_px}` : "等待素材"}</span></div>
           <div className="video-stage">
             {streamUrl ? <div className={`video-picture ${pinning || geometry.current?.isCapturing ? "is-interactive" : ""}`} style={videoStyle} onPointerDown={(event) => {
               if (event.button !== 0) return;
               const point = normalizedPoint(event);
               if (geometry.current?.capture(point)) return;
-              if (pinning) { setAnnoPin(point); setPinning(false); }
+              if (pinning && activeFrame && !video.current?.seeking) {
+                setAnnoPin({point, t_ms:activeFrame.t_ms, frame_id:activeFrame.frame_id});
+                setPinning(false);
+              }
             }}>
               <video src={streamUrl} playsInline preload="metadata" ref={video}
                 onLoadedMetadata={() => { setMetadataReady(true); readVideo(); followTarget(); }}
@@ -307,11 +368,12 @@ export function Workspace({ credentials, onClose, onAuthorizationLost, remember 
               {media && <TrackingOverlay trails={tails} vision={vision} frame={activeFrame} media={media} players={snapshot.match.players}/>}
               <div className="shot-overlay-mount" ref={setShotOverlay}/>
               {visibleNotes.map(({ id, pixel_norm }) => <span className="marker draw" key={id} style={coords(pixel_norm!)} aria-hidden="true" />)}
-              {annoPin && <span className="marker draw" style={coords(annoPin)} aria-hidden="true" />}
+              {annoPin && annoPin.frame_id === activeFrame?.frame_id && <span className="marker draw" style={coords(annoPin.point)} aria-hidden="true" />}
               {media && !vision.positions.has(activeFrame?.frame_id ?? "") && visibleObservations.map(({ id, player_id, foot_px, source }) => {
-                const player = snapshot.match.players.find((item) => item.id === player_id);
+                const slot = snapshot.match.players.findIndex((item) => item.id === player_id);
+                const player = snapshot.match.players[slot];
                 const published = publishedTrail.some((sample) => sample.observation_ids?.includes(id));
-                return <span className="marker player draw" data-team={player?.team} data-state={published ? "observed" : "candidate"} style={coords([foot_px![0] / media.width_px, foot_px![1] / media.height_px])} key={id}>{player?.name} · {sourceLabel(source, published)}</span>;
+                return <span className="marker player draw" data-team={player?.team} data-state={published ? "observed" : "candidate"} style={{...coords([foot_px![0] / media.width_px, foot_px![1] / media.height_px]), background: trackingColors[slot]}} key={id}>{player?.name} · {sourceLabel(source, published)}</span>;
               })}
               {geometry.current?.videoMarkers.map((point, index) => <span className="marker draw" key={`geometry-${index}`} style={coords(point)} aria-hidden="true" />)}
               {media && activeFrame && reviewCandidates && !geometry.current?.isCapturing && (vision.byFrame.get(activeFrame.frame_id) ?? []).map((candidate, i) => {
@@ -319,16 +381,22 @@ export function Workspace({ credentials, onClose, onAuthorizationLost, remember 
                 if (!box) return null;
                 return <button className="candidate-box review-box" key={candidate.id} aria-label={`选择画面候选 ${i+1}`} aria-pressed={candidate.id === candidateOnFrame?.id}
                   style={{ ...coords([box[0] / media.width_px, box[1] / media.height_px]), width: `${(box[2]-box[0])/media.width_px*100}%`, height: `${(box[3]-box[1])/media.height_px*100}%` }}
-                  onPointerDown={e => e.stopPropagation()} onClick={() => selectCandidate({...candidate,jobId:vision.scan?.job.id})}>#{i+1}</button>;
+                  onPointerDown={e => e.stopPropagation()} onClick={() => selectCandidate({...candidate,jobId:vision.scan?.job.id})}><span>#{i+1}</span></button>;
               })}
-            </div> : <div className="empty-state"><span className="empty-icon" aria-hidden="true"/><h3>{media ? "正在准备播放" : "暂无可播放录像"}</h3><p>{role === "host" ? "使用已获授权的全场录像进行逐帧复盘。" : "录像由主控导入，播放权限由邀请决定。"}</p></div>}
+            </div> : <div className="empty-state">
+              <Icon name="video" size={48} />
+              <h3>{media ? "正在准备播放" : "暂无可播放录像"}</h3>
+              {!media && <p>{role === "host" ? "点击「导入录像」，选择已获授权的全场录像。" : "录像由主控导入，播放权限由邀请决定。"}</p>}
+            </div>}
           </div>
           {mediaError && <p className="error" role="alert">{mediaError}</p>}
           <div className="timeline">
             <div className="timeline-head">
-              <button aria-label={replay.playing ? "暂停" : "播放"} disabled={!streamUrl || locked} onClick={() => void togglePlay()}>{replay.playing ? "暂停" : "播放"}</button>
-              <button aria-label="上一帧" title="上一帧（←）" disabled={!metadataReady || !frames.length || locked} onClick={() => step(-1)}>−1 帧</button>
-              <button aria-label="下一帧" title="下一帧（→）" disabled={!metadataReady || !frames.length || locked} onClick={() => step(1)}>+1 帧</button>
+              <div className="transport" role="group" aria-label="播放控制">
+                <button className="icon-button" aria-label="上一帧" title="上一帧（←）" disabled={!metadataReady || !frames.length || locked} onClick={() => step(-1)}><Icon name="previous" /></button>
+                <button className="icon-button play" aria-label={replay.playing ? "暂停" : "播放"} title={replay.playing ? "暂停（空格）" : "播放（空格）"} disabled={!streamUrl || locked} onClick={() => void togglePlay()}><Icon name={replay.playing ? "pause" : "play"} size={22} /></button>
+                <button className="icon-button" aria-label="下一帧" title="下一帧（→）" disabled={!metadataReady || !frames.length || locked} onClick={() => step(1)}><Icon name="next" /></button>
+              </div>
               <select aria-label="播放速度" value={rates.includes(replay.rate) ? replay.rate : sharedPlayback?.rate ?? 1} disabled={!streamUrl || locked} onChange={(event) => {
                 const player = video.current;
                 if (!player) return;
@@ -342,19 +410,38 @@ export function Workspace({ credentials, onClose, onAuthorizationLost, remember 
               <span className="timecode" data-testid="timecode">{timecode(now)} / {timecode(media?.duration_ms ?? 0)}</span>
             </div>
             <input className="timeline-track" type="range" aria-label="视频时间轴" min="0" max={Math.max(1, media?.duration_ms ?? 0)} value={now} disabled={!metadataReady || !frames.length || locked} onChange={(event) => seek(Number(event.target.value), undefined, false)} onPointerUp={() => { if (role === "host") void commitPlayback({ position_ms: now, rate: replay.rate, playing: replay.playing }); }} onKeyUp={() => { if (role === "host") void commitPlayback({ position_ms: now, rate: replay.rate, playing: replay.playing }); }} />
-            {media && (displayedRallies.length > 0 || notes.length > 0) && <div className="track-layer" aria-label="时间轴标记">{displayedRallies.map((item) => <button key={item.id} style={{ left: `${item.start_ms / media.duration_ms * 100}%` }} title={`回合 ${timecode(item.start_ms)}`} aria-label={`定位回合 ${timecode(item.start_ms)}`} disabled={locked} onClick={() => seek(item.start_ms)} />)}{notes.map((item) => <button className="note-marker" key={item.id} style={{ left: `${item.t_ms / media.duration_ms * 100}%` }} title={item.text} aria-label={`定位批注 ${item.text}`} disabled={locked} onClick={() => seek(item.t_ms)} />)}</div>}
+            {media && (displayedRallies.length > 0 || notes.length > 0) && <div className="track-layer" aria-label="时间轴标记">{displayedRallies.map((item) => <button key={item.id} style={{ left: `${item.start_ms / media.duration_ms * 100}%` }} title={`回合 ${timecode(item.start_ms)}`} aria-label={`定位回合 ${timecode(item.start_ms)}`} disabled={locked} onClick={() => {setRallyId(item.id); seek(item.start_ms);}} />)}{notes.map((item) => <button className="note-marker" key={item.id} style={{ left: `${item.t_ms / media.duration_ms * 100}%` }} title={item.text} aria-label={`定位批注 ${item.text}`} disabled={locked} onClick={() => seekNote(item)} />)}</div>}
             {media && keyframes.length > 0 && <div className="track-layer keyframe-layer" aria-label="关键帧标记">{keyframes.map((item) => <button key={item.frame_id} style={{ left: `${item.t_ms / media.duration_ms * 100}%` }} title={`关键帧 ${timecode(item.t_ms)} · ${sourceLabel(item.source)}`} aria-label={`定位关键帧 ${timecode(item.t_ms)}`} disabled={locked} onClick={() => { const index = frames.findIndex((frame) => frame.frame_id === item.frame_id); seek(item.t_ms, index >= 0 ? index : undefined); }} />)}</div>}
             {activeFrame && <span className="muted">帧 {activeFrame.frame_index + 1} / {snapshot.frames_count || frames.length} · PTS {activeFrame.pts} × {activeFrame.time_base_num}/{activeFrame.time_base_den}</span>}
+            {activeFrame && role !== "viewer" && <div className="actions quick-review" role="group" aria-label="快速标记">
+              {role === "host" && <>
+                <button disabled={!online} aria-keyshortcuts="I" onClick={() => quick("i")}>起点 I</button>
+                <button disabled={!online} aria-keyshortcuts="O" onClick={() => quick("o")}>终点 O</button>
+                {boundary && <a href="#rally-tools">{boundary.edge === "start" ? "起" : "止"} {timecode(boundary.ms)} · 核对回合</a>}
+              </>}
+              <button disabled={!online || locked} aria-keyshortcuts="M" onClick={() => quick("m")}>标拍 M</button>
+            </div>}
             {media && shotPins.length>0 && <div className="track-layer shot-pins" aria-label="击球帧标记">
               {shotPins.map(pin=><button key={pin.id} title={"击球 "+timecode(pin.t_ms)} aria-label={"定位击球 "+timecode(pin.t_ms)}
                 disabled={locked} style={{left:pin.t_ms/media.duration_ms*100+"%"}} onClick={()=>{
                   video.current?.pause();const index=frames.findIndex(f=>f.frame_id===pin.shot?.frame_id);
-                  seek(pin.t_ms,index<0?undefined:index);setShotPin({id:pin.id});
+                  setRallyId(pin.shot!.rally_id); seek(pin.t_ms,index<0?undefined:index);setShotPin({id:pin.id});
                 }}/>)}</div>}
           </div>
         </section>
+        {media && <FlightReplay key={media.id} snapshot={snapshot} frame={activeFrame}
+          roomId={credentials.room_id} token={token} locked={locked} playing={replay.playing}
+          courtActive={mobile==="court"} showVideo={() => setMobile("video")} overlay={pictureReady && !player?.seeking ? shotOverlay : null}
+          jump={(f, id) => { setMobile("video"); setRallyId(id ?? ""); video.current?.pause(); seek(f.t_ms, f.frame_index); }} />}
         <section className="panel court-panel" aria-labelledby="court-title">
-          <div className="panel-heading"><h2 id="court-title">球场俯视图</h2><div className="actions"><button aria-pressed={courtLayer === "observations"} onClick={() => setCourtLayer("observations")}>观测</button><button aria-pressed={courtLayer === "tactics"} onClick={() => setCourtLayer("tactics")}>战术</button>{tactics.current?.heat && <button aria-pressed={courtLayer === "heat"} onClick={() => setCourtLayer("heat")}>热图</button>}</div></div>
+          <div className="panel-heading">
+            <h2 id="court-title"><Icon name="court" />球场俯视图</h2>
+            <div className="segments" role="group" aria-label="球场图层">
+              <button aria-pressed={courtLayer === "observations"} onClick={() => setCourtLayer("observations")}>观测</button>
+              <button aria-pressed={courtLayer === "tactics"} onClick={() => setCourtLayer("tactics")}>战术</button>
+              {tactics.current?.heat && <button aria-pressed={courtLayer === "heat"} onClick={() => setCourtLayer("heat")}>热图</button>}
+            </div>
+          </div>
           <div className="court-stage"><CourtTemplate onClick={activeCourtLayer ? (event) => {
             if (event.target !== event.currentTarget) return;
             const rect = event.currentTarget.getBoundingClientRect();
@@ -374,6 +461,7 @@ export function Workspace({ credentials, onClose, onAuthorizationLost, remember 
         </section>
       </div>
       {media && <Shots snapshot={snapshot} frame={activeFrame} roomPath={roomPath} token={token} playing={replay.playing}
+        selectedRallyId={rally?.id ?? ""} onSelectRally={setRallyId} markRequest={markRequest}
         trackingRevision={[vision.scan?.job.id,vision.scan?.job.status,vision.scan?.tracking?.review_rev].join("/")}
         stream={streamUrl} offset={offset} locked={locked} pin={shotPin}
         overlay={pictureReady && !player?.seeking ? shotOverlay : null} frames={frames}
@@ -392,8 +480,19 @@ export function Workspace({ credentials, onClose, onAuthorizationLost, remember 
           setReviewCandidates(open);
           if (open && activeFrame) {video.current?.pause(); seek(activeFrame.t_ms, activeFrame.frame_index);}
         }} />}
-        <RallyTool media={media ?? null} currentMs={now} rallies={displayedRallies} selected={rally} choose={setRally} seek={(ms) => { if (!locked) seek(ms); }} edit={role === "host"} save={async (body) => (await transact("/rallies", body)).ok} remove={async (id) => (await transact(`/rallies/${encodeURIComponent(id)}`, undefined, "DELETE")).ok} />
-        <Annotations notes={notes} currentMs={now} mediaId={mediaId} credentials={credentials} role={role} pinning={pinning} point={annoPin} setPinning={setPinning} clearPin={() => setAnnoPin(null)} seek={(ms) => { if (!locked) seek(ms); }} save={async (annotation) => (await command("annotation.upsert", annotation.id, annotation.rev, annotation)).ok} />
+        <RallyTool media={media ?? null} currentMs={now} rallies={displayedRallies} selected={rally} choose={r => setRallyId(r?.id ?? "")}
+          boundary={boundary} seek={(ms) => { if (!locked) { video.current?.pause(); seek(ms); } }} edit={role === "host"}
+          save={async body => {const result = await transact("/rallies", body); if (result.ok) setBoundary(undefined); return result.ok;}}
+          remove={async (id) => (await transact(`/rallies/${encodeURIComponent(id)}`, undefined, "DELETE")).ok} />
+        <Annotations notes={notes} currentMs={now} frameId={activeFrame?.frame_id} mediaId={mediaId} credentials={credentials} role={role}
+          pinning={pinning} pin={annoPin} setPinning={value => {
+            setPinning(value);
+            if(value) {
+              setMobile("video");
+              requestAnimationFrame(()=>video.current?.scrollIntoView({block:"center"}));
+            }
+          }} clearPin={() => setAnnoPin(null)} seek={seekNote}
+          save={async (annotation) => (await command("annotation.upsert", annotation.id, annotation.rev, annotation)).ok} />
         <GeometryTools refHandle={geometry} onVisualUpdate={() => redrawTools((current) => current + 1)} snapshot={snapshot} frame={activeFrame} candidate={candidateOnFrame} transact={transact} editOnVideo={() => {
           setMobile("video");
           if (video.current && !video.current.paused && !locked) {
@@ -402,13 +501,14 @@ export function Workspace({ credentials, onClose, onAuthorizationLost, remember 
           }
           requestAnimationFrame(() => video.current?.scrollIntoView({block:"center"}));
         }} />
-        <Tactics motionMount={motionMount} seekGap={locked ? undefined : (ms) => { video.current?.pause(); seek(ms); }} refHandle={tactics} onVisualUpdate={() => redrawTools((current) => current + 1)} snapshot={snapshot} tMs={now} rally={rally} token={token} useTactics={() => { setCourtLayer("tactics"); setMobile("court"); }} showHeat={() => { setCourtLayer("heat"); setMobile("court"); }} command={command}
+        <Tactics motionMount={motionMount} seekGap={locked ? undefined : (ms) => { video.current?.pause(); seek(ms); }} refHandle={tactics} onVisualUpdate={() => redrawTools((current) => current + 1)} snapshot={snapshot} tMs={now} frameId={activeFrame?.frame_id} rally={rally} token={token} useTactics={() => { setCourtLayer("tactics"); setMobile("court"); }} showHeat={() => { setCourtLayer("heat"); setMobile("court"); }} command={command}
           onReportShot={(shot, destination) => {
             if (locked) setFollow(false);
             setMobile("video");
             video.current?.pause();
             seek(shot.t_ms, shot.frame_index, !locked);
             setShotPin({id:shot.id});
+            setRallyId(shot.rally_id);
             requestAnimationFrame(() => document.getElementById(destination === "video" ? "video-title" : "shot-review")?.scrollIntoView({block:"start"}));
           }} />
 
@@ -419,6 +519,7 @@ export function Workspace({ credentials, onClose, onAuthorizationLost, remember 
 
 function CourtTrail({ samples, players, currentOnly }: { samples: Sample[]; players: Snapshot["match"]["players"]; currentOnly: boolean }) {
   const canvas = useRef<HTMLCanvasElement>(null);
+  const [colors] = useState(courtTrailColors);
   useEffect(() => {
     const layer = canvas.current;
     const ctx = layer?.getContext("2d");
@@ -427,7 +528,7 @@ function CourtTrail({ samples, players, currentOnly }: { samples: Sample[]; play
     ctx.lineWidth = 3;
     for (const [slot, player] of players.entries()) {
       const track = samples.filter((sample) => sample.player_id === player.id).sort((a, b) => a.t_ms - b.t_ms);
-      ctx.strokeStyle = trackingColors[slot];
+      ctx.strokeStyle = colors[slot];
       for (let index = track.length - 1; index >= 1; index--) {
         const before = track[index - 1];
         const after = track[index];
@@ -444,7 +545,7 @@ function CourtTrail({ samples, players, currentOnly }: { samples: Sample[]; play
         ctx.stroke();
       }
     }
-  }, [players, samples, currentOnly]);
+  }, [players, samples, currentOnly, colors]);
   return <canvas className="court-trail" ref={canvas} width={244} height={536} aria-hidden="true" />;
 }
 
@@ -468,24 +569,41 @@ function Upload({ submit }: { submit: (body: FormData) => Promise<void> }) {
   </form></section>;
 }
 
-function Invite({ submit, roomId }: { submit: (body: { role: string; media_access: boolean }) => Promise<string | undefined>; roomId: string }) {
+type Invitation = {token:string; qr?:string};
+function Invite({ submit, roomId }: { submit: (body: { role: string; media_access: boolean }) => Promise<Invitation | undefined>; roomId: string }) {
   const [link, setLink] = useState("");
+  const [qr, setQr] = useState<string>();
+  const local = /^(localhost\.?|127\..*|0\.0\.0\.0|\[::1\])$/i.test(location.hostname);
   const [pending, setPending] = useState(false);
   return <section className="panel detail popup"><h2>邀请队友</h2><form className="form-stack" onSubmit={async (event) => {
     event.preventDefault(); const body = new FormData(event.currentTarget); setPending(true); setLink("");
     try {
-      const token = await submit({ role: String(body.get("role")), media_access: body.has("media_access") });
-      if (token) setLink(`${location.origin}${location.pathname}#${new URLSearchParams({ room: roomId, invite: token })}`);
+      const invitation = await submit({ role: String(body.get("role")), media_access: body.has("media_access") });
+      if (invitation) {
+        setLink(`${location.origin}${location.pathname}#${new URLSearchParams({ room: roomId, invite: invitation.token })}`);
+        setQr(location.pathname === "/" ? invitation.qr : undefined);
+      }
     } finally { setPending(false); }
   }}>
     <label>权限<select name="role"><option value="editor">编辑者</option><option value="viewer">观察者</option></select></label>
     <label className="inline-check"><input type="checkbox" name="media_access" />允许受邀者观看原片</label>
+    {local ? <div className="muted">
+      <strong>仅本机可用</strong> · 此地址只能在这台电脑上打开。
+      <details><summary>如何邀请同一局域网的队友</summary>
+        <p>仅在受控局域网使用。用 PowerShell 设置 <code>$env:HOST='0.0.0.0'</code> 后运行 <code>npm run dev</code>。
+        房主从电脑的局域网地址进入房间，再生成邀请。手机需连接同一网络。请勿公开链接或二维码。</p>
+      </details>
+    </div> : <p className="muted">仅向受邀队友分享。两台设备需能访问当前地址，原片权限由上方选项单独控制。</p>}
     <div><button disabled={pending}>{pending ? "正在创建邀请…" : "生成邀请"}</button></div>
     {link && <label>邀请链接<input readOnly value={link} onFocus={(event) => event.currentTarget.select()} /></label>}
+    {link && qr && !local && <details><summary>显示局域网邀请二维码</summary>
+      <img width="220" style={{maxWidth:"100%"}} src={qr} alt="本机生成的房间邀请二维码" />
+    </details>}
   </form></section>;
 }
 
-function RallyTool({ media, currentMs, rallies, selected, choose, seek, edit, save, remove }: {
+function RallyTool({ media, currentMs, rallies, selected, choose, seek, edit, save, remove, boundary }: {
+  boundary?: Boundary;
   media: Snapshot["media"]; currentMs: number; rallies: Rally[]; selected: Rally | null;
   choose: (item: Rally | null) => void; seek: (ms: number) => void; edit: boolean;
   save: (body: { id?: string; start_ms: number; end_ms: number }) => Promise<boolean>;
@@ -495,10 +613,14 @@ function RallyTool({ media, currentMs, rallies, selected, choose, seek, edit, sa
   const [to, setTo] = useState("");
   const [editing, setEditing] = useState<string>();
   const [pending, setPending] = useState(false);
-  const overlap = Boolean(from && to && rallies.some((item) => item.id !== editing && Number(from) < item.end_ms && Number(to) > item.start_ms));
-  return <section id="rally-tools" className="panel detail" aria-label="回合"><h2>回合</h2><div className="detail-body">
+  useEffect(() => {
+    if (boundary) (boundary.edge === "start" ? setFrom : setTo)(String(boundary.ms));
+  }, [boundary]);
+  const overlap = Boolean(from && to && rallies.some((item) => item.id !== editing && Number(from) <= item.end_ms && Number(to) >= item.start_ms));
+  return <section id="rally-tools" className="panel detail" aria-label="回合"><h2><Icon name="list" />回合</h2><div className="detail-body">
     {!!rallies.length && <ul className="item-list">{rallies.map((item) => <li className="item-row" key={item.id}><button aria-pressed={selected?.id === item.id} onClick={() => { choose(item); seek(item.start_ms); }}>{timecode(item.start_ms)} – {timecode(item.end_ms)}</button>{edit && <><button onClick={() => { setEditing(item.id); setFrom(String(item.start_ms)); setTo(String(item.end_ms)); }}>编辑</button><button onClick={async () => { if (await remove(item.id) && selected?.id === item.id) choose(null); }}>删除</button></>}</li>)}</ul>}
     {!rallies.length && <p className="muted">尚未标记回合。</p>}
+    {selected && <button onClick={() => choose(null)}>取消选择，查看全段</button>}
     {edit && media && <form className="form-stack" onSubmit={async (event) => {
       event.preventDefault(); setPending(true);
       try { if (await save({ id: editing, start_ms: Number(from), end_ms: Number(to) })) { setFrom(""); setTo(""); setEditing(undefined); } }
@@ -510,13 +632,19 @@ function RallyTool({ media, currentMs, rallies, selected, choose, seek, edit, sa
   </div></section>;
 }
 
-function Annotations({ notes, currentMs, mediaId, credentials, role, pinning, point, setPinning, clearPin, seek, save }: {
+function Annotations({ notes, currentMs, frameId, mediaId, credentials, role, pinning, pin, setPinning, clearPin, seek, save }: {
   notes: Annotation[]; currentMs: number; mediaId: string | undefined; credentials: Credentials; role: string;
-  pinning: boolean; point: Point | null; setPinning: (pinning: boolean) => void; clearPin: () => void;
-  seek: (ms: number) => void; save: (body: Annotation) => Promise<boolean>;
+  pinning: boolean; pin: Pin | null; frameId?: string; setPinning: (pinning: boolean) => void; clearPin: () => void;
+  seek: (note: Pick<Annotation,"t_ms"|"frame_id">) => void; save: (body: Annotation) => Promise<boolean>;
 }) {
   const [text, setText] = useState("");
   const [editing, setEditing] = useState<Annotation>();
+  const [removed, setRemoved] = useState(false);
+  const anchor = pin ?? editing ?? {t_ms:currentMs, frame_id:frameId};
+  const point = pin?.point ?? (removed ? null : editing?.pixel_norm ?? null);
+  function reset(note?: Annotation) {
+    setEditing(note); setText(note?.text ?? ""); setRemoved(false); clearPin(); setPinning(false);
+  }
   const [pending, setPending] = useState(false);
   const write = role !== "viewer" && Boolean(mediaId);
   async function submit(event: FormEvent<HTMLFormElement>) {
@@ -524,16 +652,25 @@ function Annotations({ notes, currentMs, mediaId, credentials, role, pinning, po
     if (!mediaId || !text.trim()) return;
     setPending(true);
     try {
-      if (await save({ id: editing?.id ?? newId(), t_ms: editing?.t_ms ?? currentMs, media_id: mediaId,
-        actor_id: editing?.actor_id ?? credentials.actor_id, text: text.trim(), pixel_norm: point ?? editing?.pixel_norm ?? null, rev: editing?.rev ?? 0 })) {
-        setText(""); setEditing(undefined); clearPin(); setPinning(false);
+      if (await save({ id: editing?.id ?? newId(), t_ms: anchor.t_ms, frame_id:anchor.frame_id, media_id: mediaId,
+        actor_id: editing?.actor_id ?? credentials.actor_id, text: text.trim(), pixel_norm: point, rev: editing?.rev ?? 0 })) {
+        reset();
       }
     } finally { setPending(false); }
   }
-  return <section className="panel detail" aria-label="批注"><h2>时间点批注</h2><div className="detail-body">
-    {notes.length ? <ul className="item-list">{notes.map((item) => <li className="item-row" key={item.id}><button onClick={() => seek(item.t_ms)}>{timecode(item.t_ms)} · {item.text}</button>{write && (role === "host" || item.actor_id === credentials.actor_id) && <button onClick={() => { setEditing(item); setText(item.text); seek(item.t_ms); }}>编辑</button>}</li>)}</ul> : <p className="muted">尚无批注。</p>}
+  return <section id="notes" className="panel detail" aria-label="批注"><h2><Icon name="pin" />时间点批注</h2><div className="detail-body">
+    {notes.length ? <ul className="item-list">{notes.map((item) => <li className="item-row" key={item.id}><button onClick={() => seek(item)}>{timecode(item.t_ms)} · {item.text}</button>{write && (role === "host" || item.actor_id === credentials.actor_id) && <button onClick={() => { reset(item); seek(item); }}>编辑</button>}</li>)}</ul> : <p className="muted">尚无批注。</p>}
     {write && <form className="form-stack" onSubmit={submit}><label>{editing ? `编辑 ${timecode(editing.t_ms)} 的批注` : `当前帧 ${timecode(currentMs)}`}<textarea maxLength={1600} value={text} onChange={(event) => setText(event.target.value)} placeholder="记录站位、轮转或沟通问题" required /></label>
-      <div className="actions"><button type="button" aria-pressed={pinning} onClick={() => setPinning(!pinning)}>{pinning ? "请在录像上点选" : point ? "更改画面标记" : "添加画面标记"}</button>{point && <button type="button" onClick={clearPin}>清除标记</button>}<button className="primary" disabled={pending || !text.trim()}>保存批注</button>{editing && <button type="button" onClick={() => { setEditing(undefined); setText(""); clearPin(); }}>取消编辑</button>}</div>
+      {point && <p className="muted">保存到标记帧 {timecode(anchor.t_ms)} · 重新选点会更新标记时间</p>}
+      <div className="actions">
+        <button type="button" aria-pressed={pinning} disabled={!frameId} onClick={() => {
+          setPinning(!pinning);
+        }}>{pinning ? "请在录像上点选" : point ? "更改画面标记" : "添加画面标记"}</button>
+        {point && <><button type="button" onClick={() => seek(anchor)}>回到标记帧</button>
+          <button type="button" onClick={() => {clearPin(); setRemoved(true); setPinning(false);}}>清除标记</button></>}
+        <button className="primary" disabled={pending || pinning || !text.trim()}>保存批注</button>
+        {editing && <button type="button" onClick={() => reset()}>取消编辑</button>}
+      </div>
     </form>}
   </div></section>;
 }

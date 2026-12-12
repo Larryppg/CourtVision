@@ -139,13 +139,19 @@ test('首页一次进入已分析示例，纠错只保存在本次副本', async
   // Count that player's rendered color on the court, alongside its actual video stroke.
   const firstId = await videoMarkers(page).first().getAttribute('data-player-id');
   const firstPath = traces.and(page.locator('[data-player-id="' + firstId + '"]'));
-  const hasBlueStroke = () => page.locator('.court-trail').evaluate((c:HTMLCanvasElement) => {
+  const palette = ['rgb(114, 170, 242)', 'rgb(177, 211, 255)', 'rgb(245, 144, 102)', 'rgb(255, 197, 160)'];
+  expect(await traces.evaluateAll(paths => paths.map(p => getComputedStyle(p).stroke))).toEqual(palette);
+  expect(await courtMarkers(page).evaluateAll(dots => dots
+    .sort((a, b) => Number(a.textContent) - Number(b.textContent))
+    .map(dot => getComputedStyle(dot).backgroundColor))).toEqual(palette);
+  const blue = await firstPath.evaluate(p => getComputedStyle(p).stroke.match(/\d+/g)!.map(Number));
+  const hasBlueStroke = () => page.locator('.court-trail').evaluate((c:HTMLCanvasElement, [r,g,b]) => {
     const {data} = c.getContext('2d')!.getImageData(0,0,c.width,c.height);
     for (let i = 0; i < data.length; i += 4) {
-      if (data[i] === 115 && data[i+1] === 215 && data[i+2] === 255 && data[i+3] >= 200) return true;
+      if (data[i] === r && data[i+1] === g && data[i+2] === b && data[i+3] >= 200) return true;
     }
     return false;
-  });
+  }, blue);
   const report = await page.request.get('/api/v1/matches/' + fresh.match_id + '/report', {headers:{Authorization:'Bearer ' + fresh.token}});
   const firstStats = (await report.json()).players.find((row:{player_id:string}) => row.player_id === firstId);
   const gap = firstStats.gaps.find((g:{start_ms:number,end_ms:number}) => g.start_ms > 0 && g.end_ms < 12699);

@@ -3,6 +3,23 @@
 
 [集成测试记录](src/tests/INTEGRATION.md) 包含复跑命令、退出状态和实测数据。
 
+## 2026-12-12 · UI-2
+
+A 领取球馆绿配色，基线 `ac5be3e` 及现有 UI-1、FLIGHT-1、SPRINT-1 增量。启动检查 `validate_bundle.py`、`next_task.py` 均退出 0，就绪 C01/C08，按用户指定仅跟进界面。已用浏览器核对浅深色首页及示例预览，复现示例图标蓝紫混用、同队标记异色和所有拍次带亮色底线。只读审查 `/root/palette_review` 核对颜色和测试约束。
+
+- 已落地[球馆绿](product/ui/README.md)。封面滤镜只作用于装饰图片，工作台使用深中性色。CSS、SVG、Canvas 共用双打球员色，当前拍显示球路颜色，手动改色保留底线，模型候选和人工点用线型、文字与颜色共同区分。
+- Windows Edge，独立数据目录，端口 5287/8187。改色前 `npm.cmd run test:e2e -- palette.spec.ts` 退出 1，实测原底色为 RGB(245,245,247)。改后 `npm.cmd run build`、`node --test src/tests/flight/projection.test.mjs`（3 项）退出 0。球员轨迹测试新增四个颜色的精确检查，仍按透明度 ≥200 核查丢失和恢复时的断轨。
+- `npm.cmd run test:e2e -- --output=local-data/ui-2-regression --reporter=list` 退出 0，21 项通过，未设实拍变量跳过 1 项。按[集成记录](src/tests/INTEGRATION.md)设置 MY EYES / Pexels 35427619 来源和授权后，`npm.cmd run test:e2e -- --output=local-data/ui-2-real-video --reporter=list replay.spec.ts` 退出 0，补跑 1 项通过。核对桌面浅色、手机深色、实拍示例和四视角截图。结果只覆盖本机界面与回归，M4、M5 独立验收状态不变。
+
+## 2026-12-12 · UI-1
+
+A 领取首页和基础工作台界面改进，基线 `ac5be3e`。启动核查 `validate_bundle.py` 和 `next_task.py` 均退出 0，当前就绪 C01/C08。本次为用户指定的 A01/A05 界面跟进，独立于 C01 和并行 FLIGHT-1。只读审查 `/root/ui_review` 已返回现有浏览器交互、控件选择器与图层尺寸约束。
+
+- 完成[首页与复盘工作台调整](product/ui/README.md)。首页分段切换保留草稿，系统深浅外观、键盘帮助、播放器控制与工具跳转已验证。320–1440 px 的 Edge 视口检查未见页面横向溢出，200% 字号下为标题补充遮光。手机端先显示播放器，视角扩展栏移至其后。
+- Windows Edge，`VISION_ENABLED=false`。首次浏览器启动受沙箱管道限制，改用本机回环地址和隔离数据目录。并行新增示例状态接口后重启预览。初次核心回归遇到开发中的报告测试失败 2 项，带[实拍环境参数](src/tests/INTEGRATION.md)复测转绿。未修改对应测试或验收标准。
+- `npm.cmd run build`、`python src/scripts/validate_bundle.py`、`npm.cmd run test:core`（47 项）、`npm.cmd run test:vision`（20 项）、`npm.cmd run test:e2e -- --output local-data/ui-1-final`（当时全量 17 项）和 `git diff --check` 均退出 0。最后的手机顺序调整后专项复跑时 5283 端口已被占用，改用 5281/8181。执行 `npm.cmd run test:e2e -- interface.spec.ts quick-shot.spec.ts review-scope.spec.ts --output local-data/ui-1-mobile`，9 项通过，退出 0，含部分重叠回归和新增的素材缺失、批注与换边用例。
+- 本机截图和日志位于忽略目录 `local-data/ui-1-preview/`，包括 `home.png`、`home-mobile.png`、`r19-desk.png`、`r19-mob.png`、`core-final.log`、`browser.log` 和 `mobile2.log`。仅代表 UI-1 当时的工作树。后续 UI-2 配色单独复核。移动端为视口模拟，协作使用同机独立会话，M4/M5、G6 状态不变。
+
 ## 2026-12-12 · GitHub 私有仓库整理
 
 - A 整理 0.1.0 开发版源码、Windows 启停脚本、首次运行与素材说明。检查当前文件和原有 14 次提交，原有提交的作者邮箱属于个人联系方式。GitHub 从独立的初始提交开始，使用 GitHub 隐私邮箱。此前报告中的短提交号仅供原本地仓库追溯。
@@ -96,3 +113,23 @@ A 集成 SHOT-1/2。首页从 BD12 的争议拍找到其他三个回合，并排
 BALL-1 已接入首页多回合示例和自带原片流程。Rally 10 后场 174 帧中 169 帧有直接二维候选，本机 CPU 离线运行 199.914 秒。已从正常首页验证源 PTS、五处未检出、暂停改点或标记不可见、刷新、还原和逐拍导出。第 146 帧误检偏离原球约 1708 像素；逐帧复核后更新了新示例中 145–153 帧的人工种子。
 
 两名独立 Agent 在两个未预置拍点的动作窗口完成纯手标和辅助找帧，四次均在作者参考 PTS ±50 ms 内。辅助条件未见提速，两次均包含长工具等待。下一阶段优先验证触球候选定位，真人工时和自动切回合的整场收益待测。M4 双设备、M5 人物留出、T06 球路留出仍按原门槛。源码、权重与素材哈希、运行命令、误差、录屏和计时见[本轮证据](src/tests/vision/BALL-REVIEW.md)。
+
+## 2026-12-12 · FLIGHT-1
+
+A 领取单机位虚拟视角功能。基线 ac5be3e，初始工作树干净。validate_bundle 通过，next_task 返回 C01/C08，按用户指定作为 BALL-1 后续独立推进。只做估算可视化，不改变 M4/M5 或真实三维验收门槛。
+
+并行切片 `/root/r19` 仅核查 R19 触球及估计锚点，`/root/projection` 仅实现虚拟视角投影和单测。A 负责拟合、命令、页面接入及验证。见[前端接入约定](docs/FLIGHT.md)。
+
+已完成。A 整合上述切片与 `/root/review10` 的只读复核。已修复跨回合连线、重复展示时间误用另一帧站位和重开时 WebSocket 关闭竞态。R19 真片本机 WFBARNet 离线推理耗时 541.036 秒，380 帧中 368 帧有二维候选。人工阅片给出 12 次触球和落地估计，11 段结合候选拟合，第 5 段仅用端点估算。第 7 拍暂停在 6.307 秒，四视角同帧，红色回放仅影响该拍。独立上传的 R12 无标定、无预置球路，手工三点回放两拍并重开。
+
+`npm.cmd run build`、`test:core` 50 项、`test:vision` 20 项、Node 投影 3 项及 Edge 浏览器集成回归 20 项通过。移动端可见性调整后重跑构建和 `flight.spec.ts` 两项均通过。配色更新后重跑构建、投影与实拍演示，录屏 `local-data/flight-preview/CourtVision-Flight-R19-green.mp4` 已在本地解码检查，素材、模型包与录屏未纳入 Git。限本地非商业评估，公开使用需另行确认授权。M4 双设备、M5 自动识别、T06 球路留出仍单独验收。
+
+## 2026-12-12 · SPRINT-1 接手
+
+A 领取用户指定的本地复盘冲刺。基线 ac5be3e，已有 UI-1、FLIGHT-1 工作树增量，按文件隔离。validate_bundle 退出 0，31 个定义；next_task 退出 0，C01/C08 就绪，指定任务优先。原始检查资料留在本地忽略目录，正式验收门不变。
+
+已完成本轮本地交付。A 合并并复核了 /root/quick 的快捷标拍、/root/card 的离线卡片及局域网二维码，按 /root/review_scope 复核修复精确帧及报告归属。详见[排练与边界](src/tests/SPRINT-REHEARSAL.md)和 D20-REVIEW。旧探针批注 0 → 2960 ms 且遗漏，现重开和 JSON、HTML 保留 0 ms。核心 50/50、视觉 20/20、Edge 22/22 退出 0。R19 关闭增强独立上传通过，双会话同机。G2、M4、M5、T06、G6 未新增正式验收。
+
+## 2026-12-12 · FLIGHT-2 接手
+
+A 核对 UI-1 与 FLIGHT-1 窗口已完成。原探针复现多回合仅 0/4/0/12 段，211、236 有点，442 空。/root/card 与 /root/quick 分别隔离阅片 R1、R12，/root/review_scope 只读核验旧数据和 R10、R19。A 负责回归、主俯视图与四视角共用数据、服务端接入和验收。

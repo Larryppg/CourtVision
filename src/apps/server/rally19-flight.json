@@ -1,0 +1,18 @@
+{
+  "sha256": "5e43846bb1b7af567bf16b2adae2283926810cb9f7ce92821b3f05b6553121c6",
+  "anchors": [
+    {"frame_index": 48, "point": [0.429, 0.39, 0.185], "pixel": [1797, 756], "kind": "hit"},
+    {"frame_index": 70, "point": [0.541, 0.62, 0.203], "pixel": [1965, 565], "kind": "hit"},
+    {"frame_index": 89, "point": [0.284, 0.15, 0.344], "pixel": [1368, 732], "kind": "hit"},
+    {"frame_index": 112, "point": [0.124, 0.62, 0.21], "pixel": [1453, 561], "kind": "hit"},
+    {"frame_index": 132, "point": [0.083, 0.42, 0.186], "pixel": [1275, 732], "kind": "hit"},
+    {"frame_index": 160, "point": [0.089, 0.94, 0.299], "pixel": [1531, 346], "kind": "hit"},
+    {"frame_index": 175, "point": [0.129, 0.27, 0.296], "pixel": [1184, 692], "kind": "hit"},
+    {"frame_index": 203, "point": [0.004, 0.73, 0.133], "pixel": [1377, 594], "kind": "hit"},
+    {"frame_index": 235, "point": [0.688, 0.11, 0.385], "pixel": [2402, 674], "kind": "hit"},
+    {"frame_index": 259, "point": [0.775, 0.62, 0.21], "pixel": [2252, 553], "kind": "hit"},
+    {"frame_index": 285, "point": [0.142, 0.41, 0.075], "pixel": [1374, 903], "kind": "hit"},
+    {"frame_index": 324, "point": [0.492, 0.92, 0.433], "pixel": [1907, 211], "kind": "hit"},
+    {"frame_index": 352, "point": [0.114, 0.26, 0.0], "pixel": [1214, 1227], "kind": "landing"}
+  ]
+}

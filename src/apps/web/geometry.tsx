@@ -99,7 +99,7 @@ export function GeometryTools({ refHandle, onVisualUpdate, snapshot, frame, cand
 
   if (!media) return null;
   return <>
-    <section className="panel detail"><h2>人工标定</h2><div className="detail-body">
+    <section id="calibration" className="panel detail"><h2>人工标定</h2><div className="detail-body">
       <p className="muted">{calibration?.state === "ACCEPTED" ? `已验收 · P95 ${calibration.p95_m?.toFixed(3)} m` : "米制未验证 · 请选择固定机位片段"}</p>
       {snapshot.role === "host" && <form className="form-stack" onSubmit={saveCalibration}>
         <div className="field-pair"><label>片段开始 (ms)<input type="number" min="0" max={media.duration_ms} value={from} onChange={(event) => setFrom(event.target.value)} required /></label><label>片段结束 (ms)<input type="number" min="1" max={media.duration_ms} value={to || media.duration_ms} onChange={(event) => setTo(event.target.value)} required /></label></div>

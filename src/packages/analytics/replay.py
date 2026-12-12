@@ -9,43 +9,66 @@ NET = COURT["net_y_m"]
 CELL = .25
 
 
-def reachability(positions, speed, window, half):
+def _cells(half):
     low = 0 if half == "near" else NET
     high = low + NET
-    union, overlap = [], []
-    radius = speed * window
-    if not positions:
-        return None
     for ix in range(ceil(WIDTH / CELL)):
         x = ix * CELL
         dx = min(CELL, WIDTH - x)
         for iy in range(ceil(NET / CELL)):
             y = low + iy * CELL
             dy = min(CELL, high - y)
-            count = sum(dist((x + dx / 2, y + dy / 2), point) <= radius for point in positions)
-            if count:
-                union.append(dx * dy)
-            if count > 1:
-                overlap.append(dx * dy)
-    area = WIDTH * NET
-    fraction = min(1., fsum(union) / area)
-    return dict(union=fraction, overlap=min(1., fsum(overlap) / area), gap=1 - fraction)
+            yield (x + dx / 2, y + dy / 2), dx * dy
 
 
-def tactics(branch, players, samples, target=None):
-    team = "A" if branch["half"] == "near" else "B"
+def _footprint(positions, radius, half):
+    if not positions:
+        return {}
+    return {center: (area, hits) for center, area in _cells(half)
+            if (hits := sum(dist(center, p) <= radius for p in positions))}
+
+
+def _fraction(areas):
+    return min(1., fsum(areas) / (WIDTH * NET))
+
+
+def _summary(footprint):
+    union = _fraction(area for area, _ in footprint.values())
+    overlap = _fraction(area for area, count in footprint.values() if count > 1)
+    return dict(union=union, overlap=overlap, gap=1 - union)
+
+
+def reachability(positions, speed, window, half):
+    return _summary(_footprint(positions, speed * window, half)) if positions else None
+
+
+def tactics(branch, players, samples, target=None, *, near_team="A"):
+    teams = {p["id"]: p["team"] for p in players}
+    owners = {teams[p["player_id"]] for p in branch["positions"]}
+    # A correction to the rally orientation never changes the players a plan belongs to.
+    far_team = "B" if near_team == "A" else "A"
+    team = next(iter(owners)) if len(owners) == 1 else (near_team if branch["half"] == "near" else far_team)
+    half = "near" if team == near_team else "far"
     ids = {p["id"] for p in players if p["team"] == team}
     speed, window = branch["speed_m_s"], branch["window_s"]
     proposed = {p["player_id"]: p["xy_m"] for p in branch["positions"] if p["player_id"] in ids}
-    actual = [p["xy_m"] for p in samples if p["player_id"] in ids
-              and p["t_ms"] == branch["t_ms"] and p["state"] == "observed" and p["xy_m"]]
+    actual = {p["player_id"]: p["xy_m"] for p in samples if p["player_id"] in ids
+              and p["t_ms"] == branch["t_ms"] and p["state"] == "observed" and p["xy_m"]}
+    before = _footprint(actual.values(), speed * window, half)
+    after = _footprint(proposed.values(), speed * window, half)
+    assumption = _summary(after) if proposed else None
+    difference = None
+    if actual and actual.keys() == proposed.keys():
+        difference = dict(gained=_fraction(after[k][0] for k in after.keys() - before.keys()),
+                          lost=_fraction(before[k][0] for k in before.keys() - after.keys()),
+                          overlap=assumption["overlap"])
     arrival = None
     if target is not None:
         arrival = {player: dist(point, target) / speed if speed else (0 if point == target else None)
                    for player, point in proposed.items()}
-    return dict(assumption=reachability(list(proposed.values()), speed, window, branch["half"]),
-                actual=reachability(actual, speed, window, branch["half"]),
-                target_arrival_s=arrival, speed_m_s=speed, window_s=window, half=branch["half"])
+    return dict(assumption=assumption, actual=_summary(before) if actual else None, difference=difference,
+                team=team, near_team=near_team, actual_count=len(actual), proposed_count=len(proposed),
+                target_arrival_s=arrival, speed_m_s=speed, window_s=window, half=half)
 
 
 def analytics(samples, players, start, end):

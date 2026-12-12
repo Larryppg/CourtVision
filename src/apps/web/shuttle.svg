@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 40 40" fill="white">
+  <style>
+    rect { fill: #13553f; }
+    @media (prefers-color-scheme: dark) { rect { fill: #246b50; } }
+  </style>
+  <rect width="40" height="40" rx="11"/>
+  <g transform="rotate(41 20 20)">
+    <path d="M15 25h10v1a5 5 0 0 1-10 0zM15.1 23 9 11q-.7-2.5 2.6-3.4l2-.5 4.1 15.9zM18.8 23 16 6.8q4-.9 8 0L21.2 23zM22.3 23l4.1-15.9 2 .5q3.3.9 2.6 3.4l-6.1 12z"/>
+  </g>
+</svg>

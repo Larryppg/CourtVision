@@ -1,0 +1,21 @@
+.coverage-map {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 14px;
+  margin: 12px 0;
+  font-size: .87rem;
+  font-variant-numeric: tabular-nums;
+}
+.coverage-map svg { width: min(100%, 154px); background: #173542; border: 1px solid #7896a2; border-radius: 5px; }
+.coverage-map figcaption { flex: 1 1 178px; display: grid; gap: 5px; overflow-wrap: anywhere; min-width: 0; }
+.coverage-map small { color: var(--muted); }
+.coverage-map i { width: .76em; height: .76em; display: inline-block; border-radius: 2px; margin-right: .32em; }
+.coverage-map .gain { background: #0bab88; }
+.coverage-map .loss { background: #dc7042; }
+.quick-review { margin-top: 8px; font-size: .85rem; }
+.example-help, .example-entry > p { margin: 12px 18px; font-size: .9rem; overflow-wrap: anywhere; }
+.example-help summary { cursor: pointer; color: var(--muted); }
+.example-help > div { padding-top: 12px; }
+.quick-review button { min-height: 36px; padding: 5px 10px; }
+@media (pointer: coarse) { .quick-review button { min-height: 44px; } }

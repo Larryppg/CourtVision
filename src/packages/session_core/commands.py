@@ -41,7 +41,8 @@ def snapshot(state, member):
         annotations=[{**a, "t_ms": state["annotations"][a["shot_ref"]]["t_ms"]} if a.get("shot_ref") else a
                      for a in state["annotations"].values()] if access else [],
         branches=[b["value"] for b in state["branches"].values()
-                  if access or b["value"]["reference_revision"] is None and not b["value"].get("shot_ref")],
+                  if access or (b["value"]["reference_revision"] is None and not b["value"].get("shot_ref")
+                                and not b["value"].get("rally_id") and not b["value"].get("frame_id"))],
     ))
     return dict(room=room, match=state["match"], role=member["role"], actor_id=member["actor_id"],
                 media=media["public"] if media else None, calibration=live_calibration,
@@ -50,6 +51,7 @@ def snapshot(state, member):
                 rallies=state["rallies"] if access else [],
                 rally_sides=state.get("rally_sides", {}) if access else {},
                 ball_track_revision=state.get("ball_track_revision", 0) if access else 0,
+                flight_revision=state.get("flight_revision", 0) if access else 0,
                 observations=state["observations"] if access else [],
                 provenance=media["provenance"] if media else None,
                 server_epoch_ms=time.time_ns() // 1_000_000)
@@ -86,6 +88,13 @@ def action_id(room_id, shot_id, actor_id):
     return uuid5(NAMESPACE_URL, f"courtvision:shot-action:{room_id}:{actor_id}:{shot_id}").hex
 
 
+def branch_samples(state, branch, samples):
+    anchor = branch.get("shot_frame_id") or branch.get("frame_id")
+    ids = {p["id"] for p in state["observations"] if p["frame_id"] == anchor} if anchor else set()
+    return [s for s in samples if s["state"] == "observed" and s["t_ms"] == branch["t_ms"]
+            and (not anchor or s["observation_ids"] and ids.issuperset(s["observation_ids"]))]
+
+
 def command(store, db, state, member, data):
     check("Command", data)
     actor, op_id = member["actor_id"], data["op_id"]
@@ -96,6 +105,8 @@ def command(store, db, state, member, data):
         raise forbidden()
     previous_branch = state["branches"].get(rid, {}).get("value", {}) if kind == "branch.upsert" else {}
     if (kind == "branch.upsert" and payload["reference_revision"] is None and not payload.get("shot_ref")
+            and not payload.get("rally_id") and not previous_branch.get("rally_id")
+            and not payload.get("frame_id") and not previous_branch.get("frame_id")
             and not previous_branch.get("shot_ref") and not previous_branch.get("reference_revision")):
         media = state["media"]["public"] if member["media_access"] and state["media"] else {"duration_ms": 0}
     else:
@@ -130,6 +141,10 @@ def command(store, db, state, member, data):
         if old and bool(old.get("shot")) != bool(shot):
             raise invalid("逐拍和普通批注必须分别编辑")
         ref = payload.get("shot_ref")
+        if "frame_id" in payload:
+            frame = resolve_frame(read_frames(store, state["media"]), payload["frame_id"])
+            if shot or ref or frame["t_ms"] != payload["t_ms"]:
+                raise invalid("画面批注的原始帧与时间不符")
         if old and ref != old.get("shot_ref"):
             raise invalid("不能改变行动项所引用的拍")
         if ref:
@@ -139,6 +154,10 @@ def command(store, db, state, member, data):
             if rid != action_id(room_id, ref, actor) or payload["actor_id"] != actor:
                 raise forbidden("只能编辑自己对该拍的调整")
         if shot:
+            if (old and old["shot"]["rally_id"] != shot["rally_id"]
+                    and any(b["value"].get("shot_ref") == rid and not b["value"].get("rally_id")
+                            for b in state["branches"].values())):
+                raise invalid("旧版方案仅通过本拍关联回合，请在新回合另建记录")
             rally = next((r for r in state["rallies"] if r["id"] == shot["rally_id"]), None)
             if not rally or not rally["start_ms"] <= payload["t_ms"] <= rally["end_ms"]:
                 raise invalid("击球帧必须位于所选回合内")
@@ -165,16 +184,44 @@ def command(store, db, state, member, data):
         if rid != payload["rally_id"] or not any(r["id"] == rid for r in state["rallies"]):
             raise invalid("换边记录必须属于当前回合")
         current = state.get("rally_sides", {}).get(rid, {}).get("rev", 0)
+    elif kind in ("flight.anchor", "flight.color"):
+        if rid != payload["frame_id"]:
+            raise invalid("球路修改必须绑定当前素材的原始帧")
+        resolve_frame(read_frames(store, state["media"]), rid)
+        if kind == "flight.anchor":
+            point, action = payload["point"], payload["kind"]
+            if ((action == "reset") != (point is None)
+                    or point is not None and (action == "landing") != (point[2] == 0)):
+                raise invalid("击球高度应大于零，落地高度为零，撤销估计点时坐标留空")
+        current = state.get(kind, {}).get(rid, {}).get("rev", 0)
     elif kind == "branch.upsert":
         require_time(payload["t_ms"], media)
         old = state["branches"].get(rid)
         shot_id = payload.get("shot_ref")
+        rally_id = payload.get("rally_id", previous_branch.get("rally_id"))
+        if rally_id:
+            payload["rally_id"] = rally_id
+        if old and payload.get("frame_id") != previous_branch.get("frame_id"):
+            raise invalid("不能更改已存方案的原始帧")
+        if "frame_id" in payload:
+            frame = resolve_frame(read_frames(store, state["media"]), payload["frame_id"])
+            if shot_id or frame["t_ms"] != payload["t_ms"]:
+                raise invalid("战术方案的原始帧与时间不符")
+        if old and (rally_id != previous_branch.get("rally_id") or payload["t_ms"] != previous_branch["t_ms"]):
+            raise invalid("不能更改已存方案的回合或原始时间")
+        if rally_id:
+            rally = next((r for r in state["rallies"] if r["id"] == rally_id), None)
+            if not rally or not rally["start_ms"] <= payload["t_ms"] <= rally["end_ms"]:
+                raise invalid("方案原始帧必须位于所选回合内")
         if old and shot_id != previous_branch.get("shot_ref"):
             raise invalid("已存方案的关联拍不能更改")
         if shot_id:
             item = state["annotations"].get(shot_id)
             if not item or not item.get("shot") or item["media_id"] != media["id"]:
                 raise invalid("方案必须关联本房间同一素材的拍")
+            if not old and rally_id and rally_id != item["shot"]["rally_id"]:
+                raise invalid("方案回合与关联拍不符")
+            payload["rally_id"] = rally_id or item["shot"]["rally_id"]
             anchor_id = previous_branch["shot_frame_id"] if old else item["shot"]["frame_id"]
             anchor_time = previous_branch["t_ms"] if old else item["t_ms"]
             if payload.get("shot_frame_id", anchor_id) != anchor_id or payload["t_ms"] != anchor_time:
@@ -192,8 +239,7 @@ def command(store, db, state, member, data):
         revision = next((r for r in state["revisions"] if r["id"] == reference), None)
         if reference and not revision:
             raise invalid("找不到战术分支参考版本")
-        observed = {s["player_id"]: s["xy_m"] for s in (revision["samples"] if revision else [])
-                    if s["state"] == "observed" and s["t_ms"] == payload["t_ms"]}
+        observed = {s["player_id"]: s["xy_m"] for s in branch_samples(state, payload, revision["samples"] if revision else [])}
         players = {p["id"] for p in state["match"]["players"]}
         seen = set()
         for point in payload["positions"]:
@@ -227,6 +273,9 @@ def command(store, db, state, member, data):
         state["annotations"][rid] = payload
     elif kind == "rally.side":
         state.setdefault("rally_sides", {})[rid] = payload
+    elif kind in ("flight.anchor", "flight.color"):
+        state.setdefault(kind, {})[rid] = payload
+        state["flight_revision"] = state.get("flight_revision", 0) + 1
     elif kind == "branch.upsert":
         state["branches"][rid] = dict(owner=old["owner"] if old else actor, value=payload, shared=True)
     else:

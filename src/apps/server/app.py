@@ -1,6 +1,5 @@
 import asyncio
 import csv
-import html
 import io
 import json
 import os
@@ -20,15 +19,20 @@ from starlette.concurrency import run_in_threadpool
 
 from src.apps.server import ball_track
 from src.apps.server.example import open_rally19, recovered_seed
+from src.apps.server.example_status import example_status
+from src.apps.server.invite_qr import lan_qr
 from src.apps.server.jobs import DEFAULT_MODEL_PATH, InferenceJobs
 from src.apps.server.tracking_review import reviewed_job
 from src.apps.server.shots import read_shots, similar_shots
+from src.apps.server.reporting import branch_rally, in_interval, near_team_for, report_annotations, scoped_shots, selected_pair
+from src.apps.server.review_card import render_report
 from src.apps.server.media import MAX_BYTES, read_frames, read_upload, video_path
 from src.packages.analytics.replay import analytics, tactics
 from src.packages.analytics.tracking import tracking_analytics
 from src.packages.contracts import check
 from src.packages.geometry.court import COURT, build_calibration
-from src.packages.session_core.commands import action_id, assemble_revision, command, host, require_time, resolve_frame, snapshot, source_media
+from src.packages.session_core.commands import (action_id, assemble_revision, branch_samples, command, host,
+                                                require_time, resolve_frame, snapshot, source_media)
 from src.packages.session_core.store import Fault, Store, absent, forbidden, invalid, new_id
 
 Auth = Annotated[str | None, Header(alias="Authorization")]
@@ -141,6 +145,7 @@ def create_app(data_dir=None):
     enabled = os.getenv("VISION_ENABLED")
     features = {**FEATURES, "vision": Path(model).is_file() if enabled is None else enabled.lower() in {"true", "1"}}
     features["ball_track"] = os.getenv("BALL_TRACK_ENABLED", "true").lower() in {"true", "1"}
+    features["flight"] = os.getenv("FLIGHT_ENABLED", "true").lower() in {"true", "1"}
     jobs = InferenceJobs(store, features["vision"], model)
 
     def wake_room(room_id):
@@ -199,6 +204,10 @@ def create_app(data_dir=None):
     def health():
         return dict(status="ok", features=features, vision=jobs.readiness())
 
+    @api.get("/api/v1/examples/status")
+    def available_examples():
+        return example_status()
+
     @api.post("/api/v1/examples/rally-19", status_code=201)
     def open_example():
         return open_rally19(store)
@@ -219,11 +228,15 @@ def create_app(data_dir=None):
         return store.create(name, players, check("SportConfig", COURT))
 
     @api.post("/api/v1/rooms/{room_id}/invites")
-    def invite(room_id: str, body: Invite, authorization: Auth = None):
+    def invite(room_id: str, body: Invite, request: Request, authorization: Auth = None):
         with store.connection(write=True) as db:
             state, member = lookup(db, authorization, room_id=room_id)
             host(member)
-            return store.grant(db, state, body.role, body.media_access)
+            grant = store.grant(db, state, body.role, body.media_access)
+        qr = lan_qr(request.headers.get("origin", ""), request.headers.get("host", ""), room_id, grant["token"])
+        if qr:
+            grant["qr"] = qr
+        return grant
 
     @api.post("/api/v1/rooms/{room_id}/join")
     def join(room_id: str, body: Join):
@@ -334,6 +347,9 @@ def create_app(data_dir=None):
                 raise invalid("回合结束必须晚于开始")
             item = check("Rally", dict(id=body.id or new_id(), media_id=media["id"],
                                        start_ms=body.start_ms, end_ms=body.end_ms))
+            if any(branch_rally(b["value"], state) == item["id"] and not in_interval(b["value"], item)
+                   for b in state["branches"].values()):
+                raise invalid("回合范围必须包含已关联方案的原始帧")
             if any(a.get("shot", {}).get("rally_id") == item["id"]
                    and not item["start_ms"] <= a["t_ms"] <= item["end_ms"] for a in state["annotations"].values()):
                 raise invalid("回合范围必须包含已记录的击球帧")
@@ -356,6 +372,8 @@ def create_app(data_dir=None):
             host(member)
             if not any(p["id"] == rally_id for p in state["rallies"]):
                 raise absent()
+            if any(b["value"].get("rally_id") == rally_id for b in state["branches"].values()):
+                raise invalid("该回合仍有关联的战术方案")
             if any(a.get("shot", {}).get("rally_id") == rally_id for a in state["annotations"].values()):
                 raise invalid("该回合仍有逐拍记录，请先把记录移至其他回合")
             state["rallies"] = [p for p in state["rallies"] if p["id"] != rally_id]
@@ -370,6 +388,15 @@ def create_app(data_dir=None):
         if edit and member["role"] == "viewer":
             raise forbidden()
         return state, member
+
+    @api.get("/api/v1/rooms/{room_id}/flight")
+    def get_flight(room_id: str, authorization: Auth = None):
+        with store.connection() as db:
+            state, _ = ball_access(db, room_id, authorization)
+            if not features["flight"]:
+                return dict(enabled=False)
+            from src.apps.server.flight import read_flight
+            return read_flight(store, db, state, features["ball_track"])
 
     @api.get("/api/v1/rooms/{room_id}/ball-track")
     def get_ball_track(room_id: str, authorization: Auth = None):
@@ -498,6 +525,8 @@ def create_app(data_dir=None):
     def submit(room_id: str, body: dict, authorization: Auth = None):
         with store.connection(write=True, room_changed=room_id) as db:
             state, member = lookup(db, authorization, room_id=room_id)
+            if not features["flight"] and body.get("type") in ("flight.anchor", "flight.color"):
+                raise Fault(503, "PROVIDER_UNAVAILABLE", "本机已关闭虚拟球路")
             return command(store, db, state, member, body)
 
     @api.websocket("/api/v1/rooms/{room_id}/ws")
@@ -526,6 +555,10 @@ def create_app(data_dir=None):
             wakeup = asyncio.create_task(changed.wait())
             while True:
                 done, _ = await asyncio.wait({receive, wakeup}, timeout=.75, return_when=asyncio.FIRST_COMPLETED)
+                # A reload may close the socket at the same time a flight edit
+                # wakes the room. Observe disconnects before attempting a send.
+                if receive in done:
+                    inbound = receive.result()
                 if wakeup in done:
                     changed.clear()
                     wakeup = asyncio.create_task(changed.wait())
@@ -546,7 +579,6 @@ def create_app(data_dir=None):
                         await ws.send_json(dict(type="refresh"))
                     change, seq = latest_change, latest_seq
                 if receive in done:
-                    inbound = receive.result()
                     receive = asyncio.create_task(ws.receive_json())
                     if isinstance(inbound, dict) and inbound.get("type") == "ping":
                         await ws.send_json(dict(type="pong"))
@@ -705,7 +737,7 @@ def create_app(data_dir=None):
                     base_rev=body.base_rev, payload=item))
             return state["revisions"][-1]
 
-    def report_payload(db, state, member, rally_id, branch_id):
+    def report_payload(db, state, member, rally_id, branch_id, shot_id, compare_id, criteria):
         media = source_media(state, member)
         rally = next((r for r in state["rallies"] if r["id"] == rally_id), None)
         if rally_id and not rally:
@@ -713,14 +745,35 @@ def create_app(data_dir=None):
         branch = state["branches"].get(branch_id, {}).get("value")
         if branch_id and not branch:
             raise absent()
+        shots = scoped_shots(read_shots(store, db, state), rally)
+        card = selected_pair(shots, shot_id, compare_id, criteria)
+        if card:
+            source = card["source"]
+            choices = [b for b in source["branches"] if b["state"] == "SAVED" and b.get("shot_ref") == shot_id
+                       and b.get("shot_frame_id") == source["frame_id"]]
+            if branch and not any(b["id"] == branch_id for b in choices):
+                raise invalid("请选择同一争议拍、同一原始帧的方案")
+            if not branch and len(choices) == 1:
+                branch = state["branches"][choices[0]["id"]]["value"]
+            source["branches"] = [branch] if branch else []
+            shots = [source]
+            if card["comparison"]:
+                card["comparison"]["branches"] = []
+                shots.append(card["comparison"])
+        near_team = near_team_for(branch, state, rally) if branch else None
         revision = state["revisions"][-1] if state["revisions"] else None
-        active = {c["id"] for c in state["calibrations"] if c["state"] == "ACCEPTED"}
-        samples = [p for p in revision["samples"] if p["calibration_id"] in active] if revision else []
+        active = {c["id"]: c for c in state["calibrations"] if c["state"] == "ACCEPTED"}
+
+        def valid_samples(version):
+            return [p for p in version["samples"] if p["calibration_id"] in active
+                    and in_interval(p, active[p["calibration_id"]])] if version else []
+
+        samples = valid_samples(revision)
         interval = rally or dict(start_ms=0, end_ms=media["duration_ms"])
         players = state["match"]["players"]
         mode = revision["mode"] if revision else None
         run = None
-        if state["media"].get("example_id") == "rally-19":
+        if not card and state["media"].get("example_id") == "rally-19":
             row = db.execute("SELECT result FROM jobs WHERE room_id=? ORDER BY rowid DESC LIMIT 1",
                              (state["room_id"],)).fetchone()
             run = reviewed_job(json.loads(row["result"]), state) if row else None
@@ -730,27 +783,33 @@ def create_app(data_dir=None):
                                          state["calibrations"], players, interval["start_ms"], interval["end_ms"])
             metrics.update(job_id=run["job"]["id"], review_rev=run["tracking"]["review_rev"])
         else:
-            metrics = analytics(samples, players, interval["start_ms"], interval["end_ms"])
+            metrics = {} if card else analytics(samples, players, interval["start_ms"], interval["end_ms"])
         reference = next((r for r in state["revisions"] if branch and r["id"] == branch["reference_revision"]), None)
-        reference_points = [p for p in reference["samples"] if p["calibration_id"] in active] if reference else []
+        reference_points = branch_samples(state, branch, valid_samples(reference)) if branch else []
+        provenance = state["media"]["provenance"]
+        if card:
+            provenance = {k: v for k, v in provenance.items() if k != "segments"}
         return dict(match_id=state["match"]["id"], media_id=media["id"], revision_id=revision["id"] if revision else None,
                     mode=mode, rally=rally, media=media,
                     generated_at=datetime.now(UTC).isoformat(), **metrics,
-                    tactics=tactics(branch, players, reference_points) if branch else None, branch=branch,
-                    provenance=state["media"]["provenance"], player_names={p["id"]: p["name"] for p in players},
-                    shots=[s for s in read_shots(store, db, state) if not rally_id or s["rally_id"] == rally_id])
+                    tactics=tactics(branch, players, reference_points, near_team=near_team) if branch else None, branch=branch,
+                    provenance=provenance, player_names={p["id"]: p["name"] for p in players},
+                    match_name=state["match"]["name"], shots=shots, card=card,
+                    annotations=[] if card else report_annotations(store, state, interval))
 
     @api.get("/api/v1/matches/{match_id}/report")
     def report(match_id: str, authorization: Auth = None, format: Literal["json", "csv", "html"] = "json",
-               rally_id: str | None = None, branch_id: str | None = None):
+               rally_id: str | None = None, branch_id: str | None = None, shot_id: str | None = None,
+               compare_id: str | None = None, criteria: str = "team,hitter_depth"):
+        if format == "csv" and shot_id:
+            raise invalid("逐拍卡请选择 HTML 或 JSON，CSV 仅提供统计摘要")
         with store.connection() as db:
-            data = report_payload(db, *lookup(db, authorization, match_id=match_id), rally_id, branch_id)
+            data = report_payload(db, *lookup(db, authorization, match_id=match_id), rally_id, branch_id,
+                                  shot_id, compare_id, criteria)
         if format == "json":
             return data
         if format == "html":
-            readable = html.escape(json.dumps(data, ensure_ascii=False, indent=2))
-            return Response(f'<!doctype html><html lang="zh"><meta charset="utf-8"><title>CourtVision 复盘</title>'
-                            f'<h1>CourtVision 复盘</h1><pre>{readable}</pre></html>',
+            return Response(render_report(data),
                             media_type="text/html", headers={"Content-Disposition": "attachment; filename=report.html"})
         output = io.StringIO()
         writer = csv.writer(output)

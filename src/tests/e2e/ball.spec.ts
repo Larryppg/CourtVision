@@ -59,6 +59,8 @@ test('R10 真片正常上传、导入二维候选、缺帧断线和暂停修订'
   await expect(overlay(page)).toHaveCount(0);
   await seek(page,53,bundle);
   await expect(overlay(page).locator('circle')).toHaveCount(1);
+  await expect(overlay(page).locator('circle')).toHaveCSS('stroke','rgb(241, 191, 88)');
+  await expect(overlay(page).locator('circle')).not.toHaveCSS('stroke-dasharray','none');
   await expect(overlay(page).locator('polyline')).toHaveCount(0);
   await seek(page,54,bundle);
   await expect(overlay(page).locator('polyline')).toHaveCount(1);
@@ -75,6 +77,8 @@ test('R10 真片正常上传、导入二维候选、缺帧断线和暂停修订'
   const box=(await pick.boundingBox())!;
   await pick.click({position:{x:1906/3840*box.width,y:1274/2160*box.height}});
   await expect(current(page)).toHaveAttribute('data-source','manual');
+  await expect(overlay(page).locator('circle')).toHaveCSS('stroke','rgb(245, 245, 238)');
+  await expect(overlay(page).locator('circle')).toHaveCSS('stroke-dasharray','none');
   const x=Number(await overlay(page).locator('circle').getAttribute('cx'));
   const y=Number(await overlay(page).locator('circle').getAttribute('cy'));
   expect(Math.abs(x-1906)).toBeLessThan(8);
