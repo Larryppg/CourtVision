@@ -4,7 +4,15 @@ CourtVision 帮助双打搭档从一拍球回看站位和补位。导入比赛�
 
 **0.1.0 本地开发版** · [演示步骤](product/demo.md) · [产品需求](product/README.md) · [技术结构](src/README.md) · [验收记录](PROGRESS.md)
 
-首次使用请自备获准使用的 MP4 或 WebM。仓库不含比赛录像、模型权重或预分析结果。关闭视觉增强后仍可手工切回合、标拍、批注、标定、推演和导出。M4 实拍空间复盘与双设备协作、M5 自动识别独立留出测试均待正式验收。
+## 立即体验
+
+[下载完整项目和测试素材 ZIP](https://github.com/Larryppg/CourtVision/archive/refs/heads/main.zip) · [样片说明及署名](product/test-kit/README.md) · [测试截图与流程](product/README.md)
+
+解压后双击 `product/test-kit/CourtVision-demo.html` 即可离线查看模拟四视角、四人走位和个人热区。实拍测试请按下方步骤部署，导入同目录的 `fuzhou.mp4` 或 `replay.mp4`。无需模型权重。
+
+![四视角模拟演示](product/ui/screens/demo.png)
+
+关闭视觉增强后仍可手工切回合、标拍、批注、标定、推演和导出。M4 实拍空间复盘与双设备协作、M5 自动识别独立留出测试均待正式验收。
 
 ## 快速启动
 

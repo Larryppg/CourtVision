@@ -1,5 +1,7 @@
 # 技术实现入口
 
+[随仓库样片测试](tests/e2e/kit.spec.ts)通过浏览器导入福州混双片段，检查逐帧定位与热区切换。安装 Playwright Chromium 后运行 `npm run test:e2e -- kit.spec.ts`。离线演示由 `apps/web/standalone.tsx` 和模拟回合构建，运行 `npm run build:demo` 生成单文件。
+
 - `apps/web` 是 React/TypeScript 客户端，视频帧索引直接使用参考视频 PTS。Vite 同源转发 API 和 WebSocket。
 - `apps/server` 是 FastAPI 权威服务，授权 Range 播放和短期播放票据、回合/批注/战术、标定、轨迹版本和报告。其中 `media.py` 使用 FFmpeg/ffprobe，`jobs.py` 管理独立离线推理。
 - `packages` 提供 v1 运行时契约、SQLite 命令事务、投影、轨迹版本与纯函数分析。

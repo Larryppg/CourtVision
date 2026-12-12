@@ -14,7 +14,7 @@
 
 ## 在源码工程构建
 
-完成标准环境安装后，`npm run build:demo` 生成 `local-data/delivery/CourtVision-demo.html`。从源码运行 DEMO.bat 会重新构建前端。实拍素材不随 Git 分发。已准备原片的本机可用 `npm run package:showcase` 生成带时间戳的 `CourtVision-LOCAL-ONLY-*.zip` 和 SHA-256 清单。只收录已核对的两个复盘示例、四段场线片和运行文件，不收录房间数据库、用户上传、模型权重或旧的五片回放页。
+完成标准环境安装后，`npm run build:demo` 生成 `local-data/delivery/CourtVision-demo.html`。从源码运行 DEMO.bat 会重新构建前端。受限研究包不随 Git 分发。可直接导入[公开测试样片](../product/test-kit/README.md)。已准备原片的本机可用 `npm run package:showcase` 生成带时间戳的 `CourtVision-LOCAL-ONLY-*.zip` 和 SHA-256 清单。只收录已核对的两个复盘示例、四段场线片和运行文件，不收录房间数据库、用户上传、模型权重或旧的五片回放页。
 
 打包需要 `src/tests/vision/local-data/drone-study/` 中的 BD12 Rally 19 原片、跟踪及遮挡恢复结果、四回合合片和索引。划线读取 `local-data/showcase/` 的四片及 clips.json，也兼容已准备好的 GEN-2 本机索引与 GEN-1 原片。可选的两份二维球点文件从 `local-data/wfbar-ball/` 读取，缺失时仍可展示单机位估算。
 
